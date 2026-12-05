@@ -1,0 +1,12 @@
+/deps/
+/dump/
+/generated/
+/build/
+/build-*/
+__pycache__/
+*.[iI][sS][oO]
+*.[gG][cC][mM]
+*.[dD][oO][lL]
+*.[cC][iI][sS][oO]
+*.[rR][vV][zZ]
+*.[wW][bB][fF][sS]
