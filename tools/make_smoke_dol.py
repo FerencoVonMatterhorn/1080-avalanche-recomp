@@ -1,5 +1,6 @@
-"""Build a minimal GameCube DOL containing an original PowerPC test program."""
+"""Write the two-instruction PowerPC test as a GameCube DOL."""
 
+import argparse
 import struct
 from pathlib import Path
 
@@ -16,8 +17,15 @@ def main():
     struct.pack_into(">I", header, 0x90, len(PROGRAM))  # First text size
     struct.pack_into(">I", header, 0xE0, TEXT_ADDRESS)  # Entry point
 
-    output = Path(__file__).resolve().parents[1] / "build" / "smoke.dol"
-    output.parent.mkdir(exist_ok=True)
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument(
+        "output",
+        nargs="?",
+        type=Path,
+        default=Path(__file__).resolve().parents[1] / "build" / "smoke.dol",
+    )
+    output = parser.parse_args().output
+    output.parent.mkdir(parents=True, exist_ok=True)
     output.write_bytes(header + PROGRAM)
     print(output)
 

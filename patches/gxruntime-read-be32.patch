@@ -1,0 +1,14 @@
+--- a/include/core/types.h
++++ b/include/core/types.h
+@@ -42,3 +42,3 @@
+ static inline u32 read_be32(const u8* p) {
+-    return (u32)((p[0] << 24) | (p[1] << 16) | (p[2] << 8) | p[3]);
++    return ((u32)p[0] << 24) | ((u32)p[1] << 16) | ((u32)p[2] << 8) | (u32)p[3];
+ }
+--- a/include/cpu/types.h
++++ b/include/cpu/types.h
+@@ -42,3 +42,3 @@
+ static inline u32 read_be32(const u8* p) {
+-    return (u32)((p[0] << 24) | (p[1] << 16) | (p[2] << 8) | p[3]);
++    return ((u32)p[0] << 24) | ((u32)p[1] << 16) | ((u32)p[2] << 8) | (u32)p[3];
+ }
