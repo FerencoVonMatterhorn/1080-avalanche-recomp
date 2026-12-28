@@ -13,7 +13,11 @@ struct Machine;
 typedef struct Dsp {
     u16 regs[DSP_REGISTER_BYTES / 2];
     u16 control;
-    u32 mail; /* DSP to CPU; bit 31 set while unread */
+    u32 mails[8]; /* DSP to CPU, oldest first */
+    u32 mail_count;
+    u32 boot_command; /* 0x80F3xxxx mail still waiting for its argument */
+    bool command_list; /* the next mail is a command list address */
+    bool task_running;
 } Dsp;
 
 bool dsp_init(struct Machine* m);

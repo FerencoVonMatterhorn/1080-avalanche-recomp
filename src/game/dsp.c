@@ -42,6 +42,61 @@ static void aram_dma(Machine* m)
     m->dsp.control |= CSR_ARAM_INT;
 }
 
+/* Mails of the SDK's DSP task protocol, as used by the game's DSP library. */
+enum {
+    MAIL_ROM_READY = 0x8071FEED,
+    MAIL_BOOT = 0x80F30000,         /* followed by one argument mail */
+    MAIL_BOOT_START = 0x80F3D001,   /* argument: entry point; starts the task */
+    MAIL_TASK_STARTED = 0xDCD10000,
+    MAIL_TASK_REQUEST = 0xDCD10002,
+    MAIL_CONTINUE = 0xCDD10003,
+    MAIL_COMMAND_LIST = 0xBABE0000, /* followed by the list's address */
+};
+
+static void send_mail(Machine* m, u32 mail, bool interrupt)
+{
+    Dsp* dsp = &m->dsp;
+    if (dsp->mail_count == sizeof dsp->mails / sizeof *dsp->mails) {
+        machine_stop(m, m->cpu.pc, "DSP mail queue is full");
+        return;
+    }
+    dsp->mails[dsp->mail_count++] = mail;
+    if (interrupt) dsp->control |= CSR_DSP_INT;
+}
+
+static void start_rom(Machine* m)
+{
+    Dsp* dsp = &m->dsp;
+    dsp->mail_count = 0;
+    dsp->boot_command = 0;
+    dsp->command_list = dsp->task_running = false;
+    /* OSInit runs its own tiny program instead of the ROM, but it only waits
+     * for any mail, so the ROM's greeting serves both cases. */
+    send_mail(m, MAIL_ROM_READY, false);
+}
+
+static void receive_mail(Machine* m, u32 mail)
+{
+    Dsp* dsp = &m->dsp;
+    if (dsp->boot_command) {
+        if (dsp->boot_command == MAIL_BOOT_START) {
+            machine_stub(m, "DSP: tasks are acknowledged but not executed; audio is silent");
+            dsp->task_running = true;
+            send_mail(m, MAIL_TASK_STARTED, true);
+        }
+        dsp->boot_command = 0;
+    } else if (!dsp->task_running && (mail & 0xFFFF0000u) == MAIL_BOOT) {
+        dsp->boot_command = mail;
+    } else if (dsp->command_list) {
+        dsp->command_list = false;
+        send_mail(m, MAIL_TASK_REQUEST, true);
+    } else if (dsp->task_running && (mail & 0xFFFF0000u) == MAIL_COMMAND_LIST) {
+        dsp->command_list = true;
+    } else if (!(dsp->task_running && mail == MAIL_CONTINUE)) {
+        machine_stop(m, m->cpu.pc, "unexpected mail to the DSP: 0x%08" PRIX32, mail);
+    }
+}
+
 static void write_control(Machine* m, u16 value)
 {
     Dsp* dsp = &m->dsp;
@@ -49,12 +104,8 @@ static void write_control(Machine* m, u16 value)
     const u16 pending = dsp->control & CSR_INTERRUPTS & ~value;
     dsp->control = (value & CSR_STORED) | pending; /* reset completes at once */
     if (value & CSR_AID_INT) dol_audio_dma_ack_interrupt(&m->audio);
-    if (value & CSR_RESET) dsp->mail = 0;
-    if (was_halted && !(value & CSR_HALT)) {
-        /* OSInit uploads a tiny program and only waits for a mail from it. */
-        machine_stub(m, "DSP: no program execution; a boot mail is sent when it is unhalted");
-        dsp->mail = 0x80544348u;
-    }
+    if (value & CSR_RESET) dsp->mail_count = 0;
+    if (!(value & CSR_HALT) && (was_halted || (value & CSR_RESET))) start_rom(m);
 }
 
 static bool dsp_read(void* user, CPUState* cpu, u32 ea, u8 size, u64* value)
@@ -76,10 +127,13 @@ static bool dsp_read(void* user, CPUState* cpu, u32 ea, u8 size, u64* value)
     }
     switch (offset) {
     case CPU_MAIL_HI: *value = dsp->regs[0] & 0x7FFFu; return true; /* taken at once */
-    case DSP_MAIL_HI: *value = dsp->mail >> 16; return true;
+    case DSP_MAIL_HI:
+        *value = dsp->mail_count ? dsp->mails[0] >> 16 : 0; /* bit 15 means unread */
+        return true;
     case DSP_MAIL_LO:
-        *value = dsp->mail & 0xFFFFu;
-        dsp->mail &= 0x7FFFFFFFu;
+        *value = dsp->mail_count ? dsp->mails[0] & 0xFFFFu : 0;
+        if (dsp->mail_count)
+            memmove(dsp->mails, dsp->mails + 1, --dsp->mail_count * sizeof *dsp->mails);
         return true;
     case CONTROL:
         *value = dsp->control | (dol_audio_dma_interrupt_pending(&m->audio) ? CSR_AID_INT : 0);
@@ -107,6 +161,7 @@ static bool dsp_write(void* user, CPUState* cpu, u32 ea, u8 size, u64 value)
     }
     m->dsp.regs[offset / 2] = (u16)value;
     if (offset == ARAM_COUNT_LO) aram_dma(m);
+    if (offset == CPU_MAIL_LO) receive_mail(m, (u32)m->dsp.regs[0] << 16 | (u16)value);
     return true;
 }
 
