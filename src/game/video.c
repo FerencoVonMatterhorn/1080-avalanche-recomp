@@ -13,6 +13,7 @@
 #include <windows.h>
 #endif
 
+#include "game/pauses.h"
 #include "gxruntime/aurora_backend.h"
 #include "gxruntime/platform.h"
 
@@ -65,10 +66,24 @@ static void fullscreen_key(void)
     was_down = down;
 }
 
+/* `began` is when the work of the field that ends now could begin. */
+static void log_pauses(const Machine* m, u64 began, u64 ended, u64 lost)
+{
+    DolAuroraWaits waits;
+    dol_aurora_get_waits(&waits);
+    const DrawingTotals drawing = {
+        .held = waits.held_ns, .pipeline = waits.pipeline_ns, .screen = waits.screen_ns,
+        .events = waits.events_ns, .built = waits.pipelines_built, .skipped = waits.draws_skipped,
+        .frames = waits.presents,
+    };
+    pause_field(began, ended, lost, (double)m->cycles / CPU_HZ, &drawing);
+}
+
 /* Guest time follows real time, one field at a time. */
 static void retrace(Machine* m)
 {
     static const u64 field_ns = (u64)(1e9 / 59.94);
+    static u64 began;
     dol_aurora_pump_events_if_idle();
     dol_aurora_note_retrace();
     if (!dol_aurora_gx_threaded()) fullscreen_key();
@@ -77,8 +92,15 @@ static void retrace(Machine* m)
     if (dol_platform_should_quit() || SDL_HasEvent(SDL_EVENT_QUIT))
         machine_stop(m, m->cpu.pc, "window closed");
     const u64 now = SDL_GetTicksNS();
-    if (next_field_ns > now) SDL_DelayPrecise(next_field_ns - now);
-    else if (now - next_field_ns > 100000000u) next_field_ns = now; /* too far behind to catch up */
+    const bool early = next_field_ns > now;
+    u64 lost = 0;
+    if (!early && now - next_field_ns > 100000000u) { /* too far behind to catch up */
+        lost = next_field_ns ? now - next_field_ns : 0;
+        next_field_ns = now;
+    }
+    log_pauses(m, began, now, lost);
+    began = early ? next_field_ns : now; /* waking up late counts as well */
+    if (early) SDL_DelayPrecise(next_field_ns - now);
     next_field_ns += field_ns;
 }
 
@@ -108,7 +130,9 @@ static void bind_keyboard(void)
 
 static void read_pads(DolPadState pads[4])
 {
+    const u64 since = pause_clock();
     dol_platform_pad_read(pads);
+    pause_add(PAUSE_PADS, since);
 }
 
 static void rumble(u32 channel, u32 command)
@@ -119,8 +143,10 @@ static void rumble(u32 channel, u32 command)
 
 static void play(const s16* samples, u32 frames)
 {
+    const u64 since = pause_clock();
     dol_platform_audio_set_sample_rate(AUDIO_HZ); /* the game's own rate is already converted */
     dol_platform_audio_push(samples, frames);
+    pause_add(PAUSE_SOUND, since);
 }
 
 /* The graphics libraries abort the program on errors they cannot handle. */
@@ -170,6 +196,7 @@ void video_run(int (*game)(void*), void* user)
 
 void video_stop(void)
 {
+    pause_finish();
     for (u32 i = 0; i < 4; ++i) rumble(i, 0); /* else a controller keeps shaking */
     dol_aurora_shutdown();
 }

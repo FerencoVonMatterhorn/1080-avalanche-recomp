@@ -6,14 +6,19 @@
 #include <string.h>
 
 #include "game/machine.h"
+#include "game/pauses.h"
 
 enum { BI2_OFFSET = 0x440, BI2_SIZE = 0x2000, MEM1_END = 0x01800000 };
 
 static bool read_disc(Machine* m, u64 disc_offset, u32 ram_offset, u32 size)
 {
     if (ram_offset > m->cpu.ram_size || size > m->cpu.ram_size - ram_offset) return false;
-    return fseeko(m->disc, (off_t)disc_offset, SEEK_SET) == 0 &&
-           fread(m->cpu.ram + ram_offset, 1, size, m->disc) == size;
+    const u64 since = pause_clock();
+    const bool done = fseeko(m->disc, (off_t)disc_offset, SEEK_SET) == 0 &&
+                      fread(m->cpu.ram + ram_offset, 1, size, m->disc) == size;
+    pause_add(PAUSE_DISC, since);
+    pause_disc_read(size);
+    return done;
 }
 
 /* Streamed tracks are ADPCM: 32 bytes hold 28 samples at 48 kHz. */
@@ -53,6 +58,23 @@ static s16 decode_sample(u32 nibble, u32 header, s32 history[2])
     return (s16)(result < -32768 ? -32768 : result > 32767 ? 32767 : result);
 }
 
+/* Read ahead, so that music needs the disc image twice a second, not for every 0.6 ms of sound. */
+static const u8* stream_block(Machine* m, u64 offset)
+{
+    static u8 buffer[1024 * STREAM_BLOCK];
+    static FILE* from;
+    static u64 begin, end;
+    if (from != m->disc || offset < begin || offset + STREAM_BLOCK > end) {
+        const u64 since = pause_clock();
+        from = m->disc;
+        begin = end = offset;
+        if (fseeko(m->disc, (off_t)offset, SEEK_SET) == 0) end += fread(buffer, 1, sizeof buffer, m->disc);
+        pause_add(PAUSE_DISC, since);
+        if (offset + STREAM_BLOCK > end) return NULL;
+    }
+    return buffer + (offset - begin);
+}
+
 static void decode_block(Machine* m, u32 start, u32 block)
 {
     DiscStream* s = &m->stream;
@@ -64,11 +86,10 @@ static void decode_block(Machine* m, u32 start, u32 block)
         s->decoded = true;
     }
     while (s->decoded_block != block) {
-        u8 data[STREAM_BLOCK] = {0};
+        static const u8 silence[STREAM_BLOCK];
         s->decoded_block++;
-        if (fseeko(m->disc, (off_t)start + (off_t)s->decoded_block * STREAM_BLOCK, SEEK_SET) != 0 ||
-            fread(data, 1, sizeof data, m->disc) != sizeof data)
-            memset(data, 0, sizeof data);
+        const u8* data = stream_block(m, start + (u64)s->decoded_block * STREAM_BLOCK);
+        if (!data) data = silence;
         for (u32 i = 0; i < STREAM_SAMPLES; i++) {
             const u8 pair = data[STREAM_BLOCK - STREAM_SAMPLES + i];
             s->samples[i][0] = decode_sample(pair & 15, data[0], s->history[0]);

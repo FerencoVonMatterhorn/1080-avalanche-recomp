@@ -1,0 +1,136 @@
+--- a/backends/aurora/aurora_backend.cpp
++++ b/backends/aurora/aurora_backend.cpp
+@@ -184,6 +184,16 @@
+ DolPlatformGuestAddressResolverFn g_guest_address_resolver = nullptr;
+ void* g_guest_address_resolver_user = nullptr;
+ 
++// Totals for dol_aurora_get_waits.
++namespace waits {
++std::atomic<std::uint64_t> g_held_ns{0}, g_screen_ns{0}, g_events_ns{0}, g_presents{0};
++struct Timer {
++    std::atomic<std::uint64_t>& total;
++    std::uint64_t t0 = SDL_GetTicksNS();
++    ~Timer() { total.fetch_add(SDL_GetTicksNS() - t0, std::memory_order_relaxed); }
++};
++} // namespace waits
++
+ // The mark recorder (dol_aurora_mark): every frame's timing, audio queue and
+ // pipeline waits, and the audio itself, kept for the last ~17 s; a mark
+ // writes out the span from 5 s before it to 7 s after (the log, and
+@@ -581,6 +591,7 @@
+ }
+ 
+ void poll_events() {
++    const waits::Timer timer{waits::g_events_ns};
+     std::lock_guard<std::mutex> input_lock(g_input_mutex);
+     const AuroraEvent* event = aurora_update();
+     while (event != nullptr && event->type != AURORA_NONE) {
+@@ -1517,9 +1528,11 @@
+     std::vector<std::uint8_t> next;
+     {
+         std::unique_lock<std::mutex> lock(g_mutex);
+-        g_cv_game.wait(lock, [] {
+-            return g_ready.size() < kMaxChunks || g_should_quit.load();
+-        });
++        const auto room = [] { return g_ready.size() < kMaxChunks || g_should_quit.load(); };
++        if (!room()) {
++            const waits::Timer timer{waits::g_held_ns};
++            g_cv_game.wait(lock, room);
++        }
+         g_ready.push_back(std::move(g_open));
+         if (!g_free.empty()) {
+             next = std::move(g_free.back());
+@@ -1567,6 +1580,7 @@
+     append(Op::Call, &p, sizeof p);
+     const std::uint64_t id = ++g_calls_queued;
+     publish();
++    const waits::Timer timer{waits::g_held_ns};
+     std::unique_lock<std::mutex> lock(g_mutex);
+     g_cv_game.wait(lock, [id] { return g_calls_done >= id; });
+ }
+@@ -1601,6 +1615,7 @@
+         const auto ready = [n] { return g_presents_done + 1u >= n || g_should_quit.load(); };
+         if (!ready()) {
+             g_game_held.store(true, std::memory_order_relaxed);
++            const waits::Timer timer{waits::g_held_ns};
+             g_cv_game.wait(lock, ready);
+             g_game_held.store(false, std::memory_order_relaxed);
+         }
+@@ -3291,7 +3306,10 @@
+ #else
+         frame_rate::before_end_frame(0u);
+ #endif
+-        aurora_end_frame();
++        {
++            const waits::Timer timer{waits::g_screen_ns};
++            aurora_end_frame();
++        }
+         g_frame_open = false;
+     }
+     // Host EFB fill: push latest present-source snapshot into software backing
+@@ -3309,6 +3327,7 @@
+         }
+     }
+     ++g_present_count;
++    waits::g_presents.store(g_present_count, std::memory_order_relaxed);
+     mark::record_frame();
+ #if GXRUNTIME_HAS_AURORA_RECOMP
+     // Follow the game's widescreen setting: show 16:9 while its 3D draws
+@@ -3653,7 +3672,10 @@
+     poll_events();
+     g_last_present_ms = SDL_GetTicks();
+     if (!g_should_quit) {
+-        g_frame_open = aurora_begin_frame();
++        {
++            const waits::Timer timer{waits::g_screen_ns};
++            g_frame_open = aurora_begin_frame();
++        }
+ #if GXRUNTIME_HAS_AURORA_RECOMP
+         g_shadow_transform_next_draw_index = 0;
+ #endif
+@@ -4573,6 +4595,26 @@
+ #endif
+ }
+ 
++void dol_aurora_get_waits(DolAuroraWaits* out) {
++    *out = {};
++    std::uint64_t pipeline_us = 0;
++    aurora_get_pipeline_wait_totals(&pipeline_us, &out->draws_skipped);
++    out->pipeline_ns = pipeline_us * 1000u;
++    out->screen_ns = waits::g_screen_ns.load(std::memory_order_relaxed);
++    out->events_ns = waits::g_events_ns.load(std::memory_order_relaxed);
++    out->presents = waits::g_presents.load(std::memory_order_relaxed);
++    if (const AuroraStats* stats = aurora_get_stats(); stats != nullptr)
++        out->pipelines_built = stats->createdPipelines;
++#if GXRUNTIME_HAS_AURORA_RECOMP
++    if (gxq::g_active) {
++        out->held_ns = waits::g_held_ns.load(std::memory_order_relaxed);
++        return;
++    }
++#endif
++    // On one thread the game waits for all of it itself.
++    out->held_ns = out->pipeline_ns + out->screen_ns + out->events_ns;
++}
++
+ unsigned dol_aurora_gx_decode_errors(void) {
+ #if GXRUNTIME_HAS_AURORA_RECOMP
+     return g_core_decode_errors.load();
+--- a/include/gxruntime/aurora_backend.h
++++ b/include/gxruntime/aurora_backend.h
+@@ -111,6 +111,16 @@
+ void dol_aurora_gx_finish(void);
+ // Each VI retrace the game sees (game thread): frames are paced from it.
+ void dol_aurora_note_retrace(void);
++// Totals since the start, for a log of pauses in play: how long the game waited
++// for the drawing, and what the drawing waited for meanwhile.
++typedef struct DolAuroraWaits {
++    uint64_t held_ns;      // the game, at presents, draw-dones and a full queue
++    uint64_t pipeline_ns;  // draws, for a pipeline still compiling
++    uint64_t screen_ns;    // ending and beginning frames (GPU, screen)
++    uint64_t events_ns;    // window and controller events
++    uint64_t pipelines_built, draws_skipped, presents;
++} DolAuroraWaits;
++void dol_aurora_get_waits(DolAuroraWaits* out);
+ // Called on the main thread after each frame the game thread presents (the
+ // host's per-frame work that needs the window: menus, title). Single-threaded
+ // runs leave the call to the host.

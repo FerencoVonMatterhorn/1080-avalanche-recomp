@@ -98,7 +98,8 @@ patches in `patches/gxruntime-window`, kept apart from the one for the headless 
 ```sh
 git -C deps/GXRuntime worktree add --detach ../GXRuntime-gfx 8a47b0e
 for patch in gxruntime-read-be32 gxruntime-window/0001-eternal-darkness gxruntime-window/0002-offscreen-and-mingw \
-    gxruntime-window/0003-shadow-depth-copy gxruntime-window/0004-half-size-copy; do
+    gxruntime-window/0003-shadow-depth-copy gxruntime-window/0004-half-size-copy \
+    gxruntime-window/0005-waits; do
   git -C deps/GXRuntime-gfx apply "$PWD/patches/$patch.patch"
 done
 cmake -S . -B build/window -DGAME_WINDOW=ON -DGXRUNTIME_SOURCE_DIR="$PWD/deps/GXRuntime-gfx" \
@@ -123,6 +124,22 @@ numpad is the C-stick. These are key positions on a US keyboard. `GAME_WINDOW_SI
 Sound is kept 100 ms ahead so that short pauses are not heard; `DOL_AUDIO_PREBUFFER_MS` changes that.
 `--wide` shows races in 16:9 with more of the track at the sides; the score display is stretched for now, see
 [enhancements.md](enhancements.md).
+
+### When it stutters
+
+The window build reports on stderr (`log.txt` with `play.bat`) what the game waited for:
+
+- `[pause]`: one field took 50 ms or more instead of 17. The causes are listed with the longest first. "new shaders" means
+  something was drawn for the first time, "drawing" is other work of the drawing threads, "game code" is the game itself,
+  and "other programs or saving" means the game's thread was not running.
+- `[pace]`: once a minute, the fields and pictures a second (59.9 is full speed) and the causes of all fields over 25 ms.
+  Many fields "without time to spare" mean that the game runs behind and has nothing left to absorb a pause.
+
+After 20 lines, `[pause]` appears at most every 2 seconds. A loading screen can cause pauses too.
+
+Shaders are kept between runs in `pipeline_cache.db` and `dawn_cache.db`, on Windows in `%APPDATA%\1080 Avalanche`, and are
+built at the start of the next run. A list from other runs, saved as `res/initial_pipeline_cache.db` beside the program, is
+added to it, so that shaders the player has not met yet are built at the start as well.
 
 How it works: writes to the graphics FIFO go straight to GXRuntime's renderer. When the FIFO that the CPU fills is not
 the one the GPU reads, the game is recording a display list, and the data goes to RAM instead. A frame is shown when
