@@ -26,6 +26,8 @@ TERMINATORS = {"blr", "b", "bctr", "rfi", ".long"}
 def data_words(dol):
     for index in range(7, 18):
         offset, size = (struct.unpack_from(">I", dol, base + index * 4)[0] for base in (0, 0x90))
+        if offset + size > len(dol):
+            raise SystemExit("the DOL is truncated")
         yield from struct.unpack_from(f">{size // 4}I", dol, offset)
 
 
@@ -56,14 +58,21 @@ def main():
     parser.add_argument("generated", type=Path, help="DolRecomp's generated directory")
     parser.add_argument("output", type=Path)
     args = parser.parse_args()
+    if args.output.resolve() == args.generated.resolve():
+        raise SystemExit("the output must not be DolRecomp's own directory")
 
     chunks = {p.name: p.read_text() for p in sorted((args.generated / "chunks").glob("*.c"))}
+    if not chunks:
+        raise SystemExit(f"no DolRecomp chunks in {args.generated}")
     code = {
         int(m[1], 16): (m[2], m[3].strip())
         for text in chunks.values()
         for m in INSTRUCTION.finditer(text)
     }
-    entries = find_entries(code, args.dol.read_bytes())
+    dol = args.dol.read_bytes()
+    if len(dol) < 0x100:
+        raise SystemExit("the DOL is truncated")
+    entries = find_entries(code, dol)
 
     (args.output / "chunks").mkdir(parents=True, exist_ok=True)
     seen = set()
@@ -76,7 +85,7 @@ def main():
         return f"{match[0]}\n    GAME_TRACE_ENTRY(ctx, 0x{address:08X}u);"
 
     for name, text in chunks.items():
-        if INCLUDE not in text:
+        if INCLUDE not in text or "\nvoid func_" not in text:
             raise SystemExit(f"{name}: unexpected DolRecomp output")
         # loop_ helpers repeat labels as loop heads; hook only the chunk function.
         start = text.index("\nvoid func_")

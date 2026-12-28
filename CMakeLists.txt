@@ -73,6 +73,12 @@ if(NOT WIN32)
 endif()
 add_test(NAME memory-card COMMAND memory-card-test)
 
+# The disc tools must reject damaged input and never overwrite the disc image.
+if(NOT CMAKE_CROSSCOMPILING)
+    add_test(NAME tools COMMAND Python3::Interpreter "${CMAKE_CURRENT_SOURCE_DIR}/tests/tools_test.py")
+    set_tests_properties(tools PROPERTIES ENVIRONMENT "CC=${CMAKE_C_COMPILER}")
+endif()
+
 # The game runner is optional: it needs your own main.dol, which must match
 # GTEE01 revision 0. Everything generated from it stays in the build directory.
 set(GAME_DOL "" CACHE FILEPATH "main.dol from GTEE01 revision 0")

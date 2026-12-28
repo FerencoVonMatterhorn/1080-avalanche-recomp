@@ -10,7 +10,11 @@
 #include <stdlib.h>
 #include <string.h>
 
-enum { K = 521, J = 32, SEED_WORDS = 17, SECTOR = 0x8000 };
+enum { K = 521, J = 32, SEED_WORDS = 17, SECTOR = 0x8000, DISC_SIZE = 1459978240 };
+
+/* The output while it is incomplete; die() removes it. */
+static FILE* partial;
+static const char* partial_name;
 
 static uint32_t be32(const uint8_t* p)
 {
@@ -21,13 +25,17 @@ static uint64_t be64(const uint8_t* p) { return (uint64_t)be32(p) << 32 | be32(p
 static void die(const char* message)
 {
     fprintf(stderr, "rvz_to_iso: %s\n", message);
+    if (partial) {
+        fclose(partial);
+        remove(partial_name);
+    }
     exit(EXIT_FAILURE);
 }
 
 static void read_at(FILE* f, uint64_t offset, void* out, size_t size)
 {
     if (fseeko(f, (off_t)offset, SEEK_SET) || fread(out, 1, size, f) != size)
-        die("short read");
+        die("the RVZ file is truncated or damaged");
 }
 
 static void* allocate(size_t size)
@@ -101,6 +109,7 @@ int main(int argc, char** argv)
     const uint64_t iso_size = be64(h + 0x24);
     const uint32_t chunk = be32(d + 12);
     const uint32_t raw_count = be32(d + 0xB4), group_count = be32(d + 0xC4);
+    if (iso_size < 0x80 || iso_size > DISC_SIZE) die("not the size of a GameCube disc");
     if (!chunk || chunk % SECTOR || raw_count != 1) die("unexpected layout");
     if (be32(d + 0xC0) != 24 || be32(d + 0xD0) != (uint64_t)group_count * 12)
         die("unexpected table size");
@@ -116,6 +125,8 @@ int main(int argc, char** argv)
 
     FILE* out = fopen(argv[2], "wbx"); /* never overwrite */
     if (!out) die(strerror(errno));
+    partial = out;
+    partial_name = argv[2];
     uint8_t* buffer = allocate(chunk);
     uint32_t zero = 0, plain = 0, packed = 0;
     for (uint32_t i = 0; i < group_count; ++i) {
@@ -144,7 +155,12 @@ int main(int argc, char** argv)
         if (!i) memcpy(buffer, d + 0x10, 0x80);
         if (fwrite(buffer, 1, want, out) != want) die("write failed");
     }
-    if (fclose(out)) die("write failed");
+    if (fflush(out)) die("write failed");
+    partial = NULL;
+    if (fclose(out)) {
+        remove(argv[2]);
+        die("write failed");
+    }
     printf("%u groups: %u plain, %u packed, %u zero\n", group_count, plain, packed, zero);
     free(buffer);
     free(groups);
