@@ -45,6 +45,19 @@ which contains game data, so keep that file out of the repo.
 
 Each trace line has the cycle count, guest address, LR, r1 and r3.
 
+### Windows build
+
+Zig can cross-compile the same runner for 64-bit Windows. It builds, but it has not been run on Windows yet.
+
+```sh
+cmake -S . -B build/windows -DCMAKE_TOOLCHAIN_FILE="$PWD/cmake/windows-zig.cmake" \
+  -DCMAKE_EXE_LINKER_FLAGS="-s -Wl,--stack,16777216" \
+  -DDOLRECOMP_EXECUTABLE="$PWD/build/dolrecomp/dolrecomp" -DGAME_DOL="$PWD/dump/main.dol"
+cmake --build build/windows --parallel --target gtee01-headless
+```
+
+The program contains code translated from the game, so do not share it.
+
 ## Disc image
 
 | Check | Result |

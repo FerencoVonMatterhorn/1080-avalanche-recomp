@@ -2,10 +2,9 @@
 #include <errno.h>
 #include <getopt.h>
 #include <inttypes.h>
-#include <signal.h>
 #include <stdlib.h>
 #include <string.h>
-#include <unistd.h>
+#include <time.h>
 
 #include "game/disc.h"
 #include "game/gtee01.h"
@@ -17,13 +16,6 @@
 #include "gxruntime/loader.h"
 
 _Static_assert(DOLRECOMP_ENTRY_POINT == GTEE01_ENTRY, "not GTEE01 revision 0");
-
-static volatile sig_atomic_t timed_out;
-static void on_alarm(int signal)
-{
-    (void)signal;
-    timed_out = 1;
-}
 
 static void usage(const char* program)
 {
@@ -82,7 +74,7 @@ int main(int argc, char** argv)
 
     if (!machine_init(&m)) return EXIT_FAILURE;
     if (map && !trace_load_map(map)) return perror(map), EXIT_FAILURE;
-    if (trace && !(options.out = fopen(trace, "w"))) return perror(trace), EXIT_FAILURE;
+    if (trace && !(options.out = fopen(trace, "wb"))) return perror(trace), EXIT_FAILURE;
     trace_start(options);
 
     DolLayout layout;
@@ -99,9 +91,9 @@ int main(int argc, char** argv)
     if (iso && !disc_insert(&m, iso)) return EXIT_FAILURE;
     m.cpu.pc = GTEE01_ENTRY;
 
-    signal(SIGALRM, on_alarm);
-    alarm(timeout);
-    while (!m.stopped) {
+    /* Every dispatch is bounded, so checking the clock now and then is enough. */
+    const time_t started = time(NULL);
+    for (u32 dispatches = 1; !m.stopped; ++dispatches) {
         /* With translation off the PC is physical; the code is the same. */
         if (!(m.cpu.msr & 0x20u) && m.cpu.pc < m.cpu.ram_size) m.cpu.pc |= GC_RAM_BASE;
         const u32 pc = m.cpu.pc;
@@ -112,7 +104,8 @@ int main(int argc, char** argv)
         machine_advance(&m);
         machine_exceptions(&m);
         if (m.cycles >= max_cycles) machine_stop(&m, m.cpu.pc, "cycle limit reached");
-        if (timed_out) machine_stop(&m, m.cpu.pc, "timeout after %u seconds", timeout);
+        if (dispatches % 4096 == 0 && difftime(time(NULL), started) >= timeout)
+            machine_stop(&m, m.cpu.pc, "timeout after %u seconds", timeout);
     }
 
     fflush(stdout);
