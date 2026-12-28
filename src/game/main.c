@@ -34,7 +34,8 @@ static void usage(const char* program)
             "  --trace-limit N    stop logging after N lines (default 200000)\n"
             "  --max-cycles N     stop after N guest cycles (default 2 guest seconds, none with a window)\n"
             "  --timeout SECONDS  stop after this much real time (default 60, none with a window)\n"
-            "  --press \"5:START 7:A+LEFT/0.5\"  press buttons at guest times in seconds, for tests\n"
+            "  --press \"5:START 7:A+LEFT/0.5 P2:9:A\"  press buttons at guest times in seconds, for\n"
+            "                     tests; P2: to P4: mean controllers 2 to 4\n"
             "  --record FILE.wav  also write the sound to a file\n"
             "  --dump-ram FILE    write guest RAM when the run ends (contains game data)\n",
             program);

@@ -13,8 +13,10 @@ enum {
     PAD_A = 0x0100, PAD_B = 0x0200, PAD_X = 0x0400, PAD_Y = 0x0800, PAD_START = 0x1000,
 };
 
-/* Presses buttons on controller 1 at set times: "5:START 7.5:A+RIGHT/0.5" means
- * Start at 5 guest seconds and A with right at 7.5 seconds, held for half a second. */
+/* Presses buttons at set times: "5:START 7.5:A+RIGHT/0.5 P2:9:A" means Start at
+ * 5 guest seconds and A with right at 7.5 seconds, held for half a second, on
+ * controller 1, and A on controller 2 at 9 seconds. Controllers 2 to 4 are plugged
+ * in from the start if they press anything. */
 bool pad_script(const char* text);
 
 /* Run the serial command that the game just started. */

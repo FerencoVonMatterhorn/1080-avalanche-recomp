@@ -14,10 +14,12 @@ enum {
 
 typedef struct Press {
     double start, end;
+    int controller;
     DolPadState pad;
 } Press;
 static Press presses[256];
 static size_t press_count;
+static bool scripted[4]; /* the controllers that count as plugged in */
 
 static const struct {
     const char* name;
@@ -56,6 +58,10 @@ bool pad_script(const char* text)
     while (*(text += strspn(text, " "))) {
         if (press_count == sizeof presses / sizeof *presses) return false;
         Press press = {.pad = {0}};
+        if (text[0] == 'P' && text[1] >= '1' && text[1] <= '4' && text[2] == ':') {
+            press.controller = text[1] - '1';
+            text += 3;
+        }
         char* end;
         press.start = strtod(text, &end);
         if (end == text || *end != ':') return false;
@@ -69,6 +75,7 @@ bool pad_script(const char* text)
         }
         press.end = press.start + hold;
         presses[press_count++] = press;
+        scripted[0] = scripted[press.controller] = true;
     }
     return true;
 }
@@ -78,16 +85,19 @@ static void read_pads(Machine* m, DolPadState pads[4])
     for (int i = 0; i < 4; ++i) pads[i] = (DolPadState){.error = -1};
     if (m->video) m->video->read_pads(pads);
     if (!press_count) return;
-    if (pads[0].error) pads[0] = (DolPadState){0};
+    for (int i = 0; i < 4; ++i) {
+        if (scripted[i] && pads[i].error) pads[i] = (DolPadState){0};
+    }
     const double now = (double)m->cycles / CPU_HZ;
     for (size_t i = 0; i < press_count; ++i) {
         const DolPadState* press = &presses[i].pad;
+        DolPadState* pad = &pads[presses[i].controller];
         if (now < presses[i].start || now >= presses[i].end) continue;
-        pads[0].button |= press->button;
-        if (press->stick_x) pads[0].stick_x = press->stick_x;
-        if (press->stick_y) pads[0].stick_y = press->stick_y;
-        if (press->trigger_left) pads[0].trigger_left = 255;
-        if (press->trigger_right) pads[0].trigger_right = 255;
+        pad->button |= press->button;
+        if (press->stick_x) pad->stick_x = press->stick_x;
+        if (press->stick_y) pad->stick_y = press->stick_y;
+        if (press->trigger_left) pad->trigger_left = 255;
+        if (press->trigger_right) pad->trigger_right = 255;
     }
 }
 
