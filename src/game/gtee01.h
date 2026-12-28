@@ -12,5 +12,8 @@
 #define GTEE01_VECTOR_STUB_END 0x80133F9Cu
 #define GTEE01_VECTOR_STUB_NUMBER 0x80133F6Cu
 #define GTEE01_DEFAULT_EXCEPTION_HANDLER 0x80133FA0u
+/* Copied to the system call vector: toggles HID0 to flush the cache, then rfi. */
+#define GTEE01_SYSTEM_CALL_STUB 0x80139F58u
+#define GTEE01_SYSTEM_CALL_STUB_END 0x80139F74u
 
 #endif

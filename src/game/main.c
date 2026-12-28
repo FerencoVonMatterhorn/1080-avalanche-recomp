@@ -99,6 +99,8 @@ int main(int argc, char** argv)
     signal(SIGALRM, on_alarm);
     alarm(timeout);
     while (!m.stopped) {
+        /* With translation off the PC is physical; the code is the same. */
+        if (!(m.cpu.msr & 0x20u) && m.cpu.pc < m.cpu.ram_size) m.cpu.pc |= GC_RAM_BASE;
         const u32 pc = m.cpu.pc;
         if (!dolrecomp_call_original(&m.cpu, pc)) {
             machine_stop(&m, pc, "no recompiled code at 0x%08" PRIX32, pc);

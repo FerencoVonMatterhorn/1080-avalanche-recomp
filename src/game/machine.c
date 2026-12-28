@@ -291,7 +291,8 @@ bool machine_init(Machine* m)
            dol_mmio_bus_register(&m->bus, DOL_DI_BASE, DOL_DI_REGISTER_BYTES, read_di, write_di, m) &&
            dol_mmio_bus_register(&m->bus, DOL_SI_BASE, DOL_SI_REGISTER_BYTES, read_si, write_si, m) &&
            dol_mmio_bus_register(&m->bus, DOL_EXI_BASE, DOL_EXI_REGISTER_BYTES, read_exi, write_exi, m) &&
-           dol_mmio_bus_register(&m->bus, 0xCC006C00u, DOL_AUDIO_DMA_AI_REG_BYTES, read_ai, write_ai, m);
+           dol_mmio_bus_register(&m->bus, 0xCC006C00u, DOL_AUDIO_DMA_AI_REG_BYTES, read_ai, write_ai, m) &&
+           dsp_init(m);
 }
 
 void machine_free(Machine* m)
@@ -321,20 +322,97 @@ void machine_advance(Machine* m)
     dol_interrupts_set_source(&m->interrupts, DOL_PI_CAUSE_EXI, dol_exi_interrupt_pending(&m->exi));
     dol_interrupts_set_source(&m->interrupts, DOL_PI_CAUSE_SI, dol_si_interrupt_pending(&m->si));
     dol_interrupts_set_source(&m->interrupts, DOL_PI_CAUSE_DI, dol_di_interrupt_pending(&m->di));
+    dol_interrupts_set_source(&m->interrupts, DOL_PI_CAUSE_DSP, dsp_interrupt_pending(m));
+}
+
+/* The vectors hold code that OSInit copied from the DOL at run time, so there is
+ * no recompiled version of it. Make sure a vector holds the stub we stand in
+ * for; `patched` is the one word OSInit changes, or 0. */
+static bool vector_matches(const Machine* m, u32 vector, u32 start, u32 end, u32 patched)
+{
+    const u8* ram = m->cpu.ram;
+    for (u32 address = start; address < end; address += 4) {
+        if (address != patched &&
+            memcmp(ram + vector + (address - start), ram + (address - GC_RAM_BASE), 4) != 0)
+            return false;
+    }
+    return true;
+}
+
+/* What the SDK's OSExceptionVector does: save the volatile registers in the
+ * current OSContext, then enter the handler installed for this exception. */
+static void enter_vector(Machine* m, u32 vector)
+{
+    CPUState* cpu = &m->cpu;
+    const u32 patched = GTEE01_VECTOR_STUB_NUMBER;
+    if (!vector_matches(m, vector, GTEE01_VECTOR_STUB, GTEE01_VECTOR_STUB_END, patched)) {
+        machine_stop(m, cpu->srr0, "exception vector 0x%" PRIX32 " does not hold the SDK stub", vector);
+        return;
+    }
+    machine_stub(m, "OS: exception vector entry runs as host code");
+    const u32 number =
+        read_be32(cpu->ram + vector + (patched - GTEE01_VECTOR_STUB)) & 0xFFFFu;
+    const u32 context = GC_RAM_BASE | read_be32(cpu->ram + 0xC0);
+    m->spr[SPR_SPRG0] = cpu->gpr[4];
+    mem_write32(cpu, context + 0x0C, cpu->gpr[3]);
+    mem_write32(cpu, context + 0x10, cpu->gpr[4]);
+    mem_write32(cpu, context + 0x14, cpu->gpr[5]);
+    mem_write16(cpu, context + 0x1A2, mem_read16(cpu, context + 0x1A2) | 2u);
+    mem_write32(cpu, context + 0x80, cpu->cr);
+    mem_write32(cpu, context + 0x84, cpu->lr);
+    mem_write32(cpu, context + 0x88, cpu->ctr);
+    mem_write32(cpu, context + 0x8C, cpu->xer);
+    mem_write32(cpu, context + 0x198, cpu->srr0);
+    mem_write32(cpu, context + 0x19C, cpu->srr1);
+    const bool recoverable = cpu->srr1 & MSR_RI;
+    cpu->gpr[3] = number;
+    cpu->gpr[4] = read_be32(cpu->ram + 0xD4);
+    cpu->gpr[5] = recoverable ? read_be32(cpu->ram + 0x3000 + number * 4)
+                              : GTEE01_DEFAULT_EXCEPTION_HANDLER;
+    cpu->msr |= MSR_TRANSLATE;
+    cpu->pc = cpu->gpr[5];
+}
+
+static void system_call(Machine* m)
+{
+    CPUState* cpu = &m->cpu;
+    if (!vector_matches(m, PPC_VECTOR_SYSTEM_CALL, GTEE01_SYSTEM_CALL_STUB,
+                        GTEE01_SYSTEM_CALL_STUB_END, 0)) {
+        machine_stop(m, cpu->srr0, "system call vector does not hold the SDK stub");
+        return;
+    }
+    machine_stub(m, "OS: system call vector (cache flush) runs as host code");
+    cpu->gpr[9] = m->spr[SPR_HID0];
+    cpu->gpr[10] = cpu->gpr[9] | 8u;
+    ppc_rfi(cpu, PPC_VECTOR_SYSTEM_CALL);
+}
+
+static void take_interrupt(Machine* m, u32 vector)
+{
+    CPUState* cpu = &m->cpu;
+    ppc_take_exception(cpu, 0, vector, cpu->pc, 0);
+    enter_vector(m, vector);
 }
 
 void machine_exceptions(Machine* m)
 {
     CPUState* cpu = &m->cpu;
     if (m->stopped) return;
-    if (cpu->exception) {
-        machine_stop(m, cpu->srr0, "CPU exception 0x%" PRIX32 " (vector 0x%" PRIX32 ")",
-                     cpu->exception, cpu->pc);
+    if (cpu->exception == PPC_EXC_SYSTEM_CALL) {
+        cpu->exception = 0;
+        system_call(m);
+    } else if (cpu->exception == PPC_EXC_FP_UNAVAILABLE) {
+        cpu->exception = 0; /* the OS restores FP registers lazily */
+        enter_vector(m, PPC_VECTOR_FP_UNAVAILABLE);
+    } else if (cpu->exception) {
+        machine_stop(m, cpu->srr0, "CPU exception 0x%" PRIX32 " (vector 0x%" PRIX32 ", DAR 0x%" PRIX32 ")",
+                     cpu->exception, cpu->pc, cpu->dar);
     } else if (cpu->msr & MSR_EE) {
-        if (dol_interrupts_external_pending(&m->interrupts))
-            machine_stop(m, cpu->pc, "external interrupt needs a handler (cause 0x%" PRIX32 ")",
-                         dol_interrupts_pi_cause(&m->interrupts));
-        else if (m->decrementer_pending)
-            machine_stop(m, cpu->pc, "decrementer interrupt needs a handler");
+        if (dol_interrupts_external_pending(&m->interrupts)) {
+            take_interrupt(m, 0x500);
+        } else if (m->decrementer_pending) {
+            m->decrementer_pending = false;
+            take_interrupt(m, 0x900);
+        }
     }
 }
