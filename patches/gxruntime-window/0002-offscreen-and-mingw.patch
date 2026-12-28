@@ -1,0 +1,408 @@
+diff --git a/backends/aurora/aurora_backend.cpp b/backends/aurora/aurora_backend.cpp
+index 4a50f4f..0af52ca 100644
+--- a/backends/aurora/aurora_backend.cpp
++++ b/backends/aurora/aurora_backend.cpp
+@@ -2673,6 +2673,10 @@ bool dol_aurora_initialize(int argc, char** argv,
+         backend_config->app_name != nullptr ? backend_config->app_name
+                                             : defaults.app_name;
+     config.desiredBackend = BACKEND_AUTO;
++    // Without a display speed matters less than running at all.
++    const char* video_driver = std::getenv("SDL_VIDEO_DRIVER");
++    config.allowCpuAdapter =
++        video_driver != nullptr && std::strcmp(video_driver, "offscreen") == 0;
+     config.vsync = backend_config->vsync;
+     frame_rate::g_vsync = backend_config->vsync;
+     config.windowWidth = backend_config->window_width != 0
+diff --git a/graphics/aurora/cmake/aurora_core.cmake b/graphics/aurora/cmake/aurora_core.cmake
+index c4b4bf2..e195978 100644
+--- a/graphics/aurora/cmake/aurora_core.cmake
++++ b/graphics/aurora/cmake/aurora_core.cmake
+@@ -22,7 +22,7 @@ endif ()
+ 
+ if (CMAKE_SYSTEM_NAME STREQUAL Windows)
+     # stuff for fetching system info.
+-    target_link_libraries(aurora_core PRIVATE wbemuuid.lib comsuppw.lib ntdll.lib DXGI.lib)
++    target_link_libraries(aurora_core PRIVATE ntdll dxgi)
+ elseif (APPLE)
+     target_sources(aurora_core PRIVATE lib/system_info_mac.mm)
+ endif ()
+diff --git a/graphics/aurora/lib/dolphin/os/OSMemory.cpp b/graphics/aurora/lib/dolphin/os/OSMemory.cpp
+index 2a963a5..5a75c2f 100644
+--- a/graphics/aurora/lib/dolphin/os/OSMemory.cpp
++++ b/graphics/aurora/lib/dolphin/os/OSMemory.cpp
+@@ -1,7 +1,7 @@
+ #ifdef _WIN32
+ #define WIN32_LEAN_AND_MEAN
+ #define NOMINMAX
+-#include <Windows.h>
++#include <windows.h>
+ #endif
+ 
+ #include "fmt/base.h"
+diff --git a/graphics/aurora/lib/gfx/pipeline_cache.cpp b/graphics/aurora/lib/gfx/pipeline_cache.cpp
+index 16ff80d..c5bfc1a 100644
+--- a/graphics/aurora/lib/gfx/pipeline_cache.cpp
++++ b/graphics/aurora/lib/gfx/pipeline_cache.cpp
+@@ -1141,8 +1141,8 @@ static size_t load_pipeline_cache() {
+   }
+ 
+   size_t acceptedRows = 0;
+-#ifdef AURORA_ENABLE_RMLUI
+   const auto all = [](const auto&) { return true; };
++#ifdef AURORA_ENABLE_RMLUI
+   acceptedRows += load_pipeline_cache_entries<rmlui::PipelineConfig>(ShaderType::Rml, rmlui::RmlPipelineConfigVersion,
+                                                                      rmlui::create_pipeline, all);
+ #endif
+diff --git a/graphics/aurora/lib/system_info.cpp b/graphics/aurora/lib/system_info.cpp
+index d977a27..ae34f26 100644
+--- a/graphics/aurora/lib/system_info.cpp
++++ b/graphics/aurora/lib/system_info.cpp
+@@ -4,9 +4,6 @@
+ #if _WIN32
+ #define WIN32_LEAN_AND_MEAN 1
+ #include <windows.h>
+-#include <combaseapi.h>
+-#include <Wbemidl.h>
+-#include <comutil.h>
+ #include <dxgi.h>
+ #include <wrl/client.h>
+ 
+@@ -55,10 +52,6 @@ void log_system_information() {
+ }
+ 
+ #if _WIN32
+-struct ComGuard {
+-  ~ComGuard() { CoUninitialize(); }
+-};
+-
+ static std::string wideStringToUtf8(std::wstring_view str) {
+   const auto size = WideCharToMultiByte(
+     CP_UTF8,
+@@ -88,106 +81,16 @@ static std::string wideStringToUtf8(std::wstring_view str) {
+   return result;
+ }
+ 
++// GXRuntime recomp patch: the registry instead of WMI, which needs MSVC's
++// comsuppw and starts a COM security context for the whole process.
+ std::string GetCpuModel() {
+-  // Good fucking lord Microsoft, what the fuck is this?
+-  // https://learn.microsoft.com/en-us/windows/win32/wmisdk/example--getting-wmi-data-from-the-local-computer
+-
+-  HRESULT hres = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
+-  if (FAILED(hres)) {
+-    Log.error("COM initialization failed");
+-    return Unknown;
+-  }
+-
+-  hres = CoInitializeSecurity(NULL,
+-                              -1,                          // COM authentication
+-                              NULL,                        // Authentication services
+-                              NULL,                        // Reserved
+-                              RPC_C_AUTHN_LEVEL_DEFAULT,   // Default authentication
+-                              RPC_C_IMP_LEVEL_IMPERSONATE, // Default Impersonation
+-                              NULL,                        // Authentication info
+-                              EOAC_NONE,                   // Additional capabilities
+-                              NULL                         // Reserved
+-  );
+-
+-  if (FAILED(hres)) {
+-    Log.error("COM security initialization failed");
+-    return Unknown;
+-  }
+-
+-  ComGuard comGuard{};
+-
+-  ComPtr<IWbemLocator> pLoc;
+-
+-  hres = CoCreateInstance(CLSID_WbemLocator, nullptr, CLSCTX_INPROC_SERVER, IID_IWbemLocator, &pLoc);
+-  if (FAILED(hres)) {
+-    Log.error("CoCreateInstance failed for IWbemLocator");
+-    return Unknown;
+-  }
+-
+-  ComPtr<IWbemServices> pSvc;
+-
+-  // Connect to the root\cimv2 namespace with
+-  // the current user and obtain pointer pSvc
+-  // to make IWbemServices calls.
+-  hres = pLoc->ConnectServer(_bstr_t(L"ROOT\\CIMV2"), // Object path of WMI namespace
+-                             NULL,                    // User name. NULL = current user
+-                             NULL,                    // User password. NULL = current
+-                             0,                       // Locale. NULL indicates current
+-                             NULL,                    // Security flags.
+-                             0,                       // Authority (for example, Kerberos)
+-                             0,                       // Context object
+-                             &pSvc                    // pointer to IWbemServices proxy
+-  );
+-  if (FAILED(hres)) {
+-    Log.error("ConnectServer failed");
+-    return Unknown;
+-  }
+-
+-  hres = CoSetProxyBlanket(pSvc.Get(),                  // Indicates the proxy to set
+-                           RPC_C_AUTHN_WINNT,           // RPC_C_AUTHN_xxx
+-                           RPC_C_AUTHZ_NONE,            // RPC_C_AUTHZ_xxx
+-                           NULL,                        // Server principal name
+-                           RPC_C_AUTHN_LEVEL_CALL,      // RPC_C_AUTHN_LEVEL_xxx
+-                           RPC_C_IMP_LEVEL_IMPERSONATE, // RPC_C_IMP_LEVEL_xxx
+-                           NULL,                        // client identity
+-                           EOAC_NONE                    // proxy capabilities
+-  );
+-
+-  if (FAILED(hres)) {
+-    Log.error("CoSetProxyBlanket failed");
++  wchar_t name[128];
++  DWORD size = sizeof(name);
++  if (RegGetValueW(HKEY_LOCAL_MACHINE, L"HARDWARE\\DESCRIPTION\\System\\CentralProcessor\\0", L"ProcessorNameString",
++                   RRF_RT_REG_SZ, nullptr, name, &size) != ERROR_SUCCESS) {
+     return Unknown;
+   }
+-
+-  ComPtr<IEnumWbemClassObject> pEnumerator;
+-  hres = pSvc->ExecQuery(bstr_t(L"WQL"), bstr_t(L"select Name from Win32_Processor"),
+-                         WBEM_FLAG_FORWARD_ONLY | WBEM_FLAG_RETURN_IMMEDIATELY, NULL, &pEnumerator);
+-  if (FAILED(hres)) {
+-    Log.error("ExecQuery failed");
+-    return Unknown;
+-  }
+-
+-  ULONG uReturn = 0;
+-
+-  std::string result{};
+-
+-  while (pEnumerator) {
+-    ComPtr<IWbemClassObject> pclsObj;
+-    HRESULT hr = pEnumerator->Next(WBEM_INFINITE, 1, &pclsObj, &uReturn);
+-
+-    if (0 == uReturn) {
+-      break;
+-    }
+-
+-    VARIANT vtProp;
+-
+-    VariantInit(&vtProp);
+-    // Get the value of the Name property
+-    hr = pclsObj->Get(L"Name", 0, &vtProp, nullptr, nullptr);
+-    result = wideStringToUtf8(vtProp.bstrVal);
+-    VariantClear(&vtProp);
+-  }
+-
+-  return result;
++  return wideStringToUtf8(name);
+ }
+ 
+ uint64_t GetMemoryAmount() {
+diff --git a/graphics/aurora/lib/webgpu/gpu.cpp b/graphics/aurora/lib/webgpu/gpu.cpp
+index 4b3892f..3cdeeed 100644
+--- a/graphics/aurora/lib/webgpu/gpu.cpp
++++ b/graphics/aurora/lib/webgpu/gpu.cpp
+@@ -6,6 +6,7 @@
+ #include <atomic>
+ #include <cmath>
+ #include <cstdint>
++#include <cstring>
+ #include <string>
+ #include <string_view>
+ #include <utility>
+@@ -15,6 +16,7 @@
+ #include <aurora/gfx.h>
+ #include <magic_enum.hpp>
+ #include <SDL3/SDL_timer.h>
++#include <SDL3/SDL_video.h>
+ #include <webgpu/webgpu_cpp.h>
+ 
+ #include "../gfx/common.hpp"
+@@ -27,7 +29,7 @@
+ #include "../dawn/BackendBinding.hpp"
+ #include "../dawn/TracyPlatform.hpp"
+ #include <dawn/native/DawnNative.h>
+-#if defined(__linux__) && __has_include(<dawn/native/VulkanBackend.h>)
++#if defined(__linux__) && __has_include(<dawn/native/VulkanBackend.h>) && __has_include(<vulkan/vulkan.h>)
+ #include <dawn/native/VulkanBackend.h>  // DAWN_VULKAN_HDR10_SURFACES (Dawn's HDR patch)
+ #endif
+ #endif
+@@ -44,7 +46,7 @@ static Module Log("aurora::gpu");
+ 
+ wgpu::Device g_device;
+ wgpu::Queue g_queue;
+-wgpu::Surface g_surface;
++Surface g_surface;
+ wgpu::BackendType g_backendType;
+ GraphicsConfig g_graphicsConfig;
+ TextureWithSampler g_frameBuffer;
+@@ -741,6 +743,12 @@ static bool create_surface() {
+     Log.error("Failed to create surface: no window");
+     return false;
+   }
++  // GXRuntime recomp patch: no display, draw into a texture (surface.hpp).
++  if (const char* driver = SDL_GetCurrentVideoDriver(); driver != nullptr && std::strcmp(driver, "offscreen") == 0) {
++    release_surface_locked();
++    g_surface = Surface::offscreen();
++    return true;
++  }
+   window::SurfaceLock surfaceLock;
+   const auto chainedDescriptor = utils::SetupWindowAndGetSurfaceDescriptor(window);
+   if (!chainedDescriptor) {
+@@ -752,7 +760,7 @@ static bool create_surface() {
+       .label = "Surface",
+   };
+   release_surface_locked();
+-  g_surface = g_instance.CreateSurface(&surfaceDescriptor);
++  g_surface = Surface{g_instance.CreateSurface(&surfaceDescriptor)};
+   if (!g_surface) {
+     Log.error("Failed to create surface");
+     return false;
+@@ -770,7 +778,9 @@ bool initialize(AuroraBackend auroraBackend, bool allowCpu) {
+         .requiredFeatureCount = requiredInstanceFeatures.size(),
+         .requiredFeatures = requiredInstanceFeatures.data(),
+     };
+-#ifdef WEBGPU_DAWN
++// GXRuntime recomp patch: these are C++ classes exported by an MSVC-built DLL,
++// which MinGW cannot call. They only set logging; the defaults are the same.
++#if defined(WEBGPU_DAWN) && !defined(__MINGW32__)
+     dawn::native::DawnInstanceDescriptor dawnInstanceDescriptor;
+     dawnInstanceDescriptor.backendValidationLevel = dawn::native::BackendValidationLevel::Disabled;
+     dawnInstanceDescriptor.SetLoggingCallback(wgpu_log);
+@@ -800,7 +810,7 @@ bool initialize(AuroraBackend auroraBackend, bool allowCpu) {
+         .featureLevel = wgpu::FeatureLevel::Compatibility,
+         .powerPreference = wgpu::PowerPreference::HighPerformance,
+         .backendType = backend,
+-        .compatibleSurface = g_surface,
++        .compatibleSurface = g_surface.window(),
+     };
+     Log.info("Requesting adapter\n  Feature level: {}\n  Power preference: {}\n  Backend: {}\n  Compatible surface: {}",
+              magic_enum::enum_name(options.featureLevel), magic_enum::enum_name(options.powerPreference),
+@@ -1041,21 +1051,25 @@ bool initialize(AuroraBackend auroraBackend, bool allowCpu) {
+   }
+   g_queue = g_device.GetQueue();
+ 
+-  const wgpu::Status status = g_surface.GetCapabilities(g_adapter, &g_surfaceCapabilities);
+-  if (status != wgpu::Status::Success) {
+-    Log.error("Failed to get surface capabilities: {}", magic_enum::enum_name(status));
+-    return false;
+-  }
+-  if (g_surfaceCapabilities.formatCount == 0) {
+-    Log.error("Surface has no formats");
+-    return false;
+-  }
+-  if (g_surfaceCapabilities.presentModeCount == 0) {
+-    Log.error("Surface has no present modes");
+-    return false;
++  auto surfaceFormat = wgpu::TextureFormat::BGRA8Unorm;
++  auto presentMode = wgpu::PresentMode::Fifo;
++  if (!g_surface.is_offscreen()) {
++    const wgpu::Status status = g_surface.window().GetCapabilities(g_adapter, &g_surfaceCapabilities);
++    if (status != wgpu::Status::Success) {
++      Log.error("Failed to get surface capabilities: {}", magic_enum::enum_name(status));
++      return false;
++    }
++    if (g_surfaceCapabilities.formatCount == 0) {
++      Log.error("Surface has no formats");
++      return false;
++    }
++    if (g_surfaceCapabilities.presentModeCount == 0) {
++      Log.error("Surface has no present modes");
++      return false;
++    }
++    surfaceFormat = best_surface_format();
++    presentMode = best_present_mode(g_config.vsync);
+   }
+-  auto surfaceFormat = best_surface_format();
+-  auto presentMode = best_present_mode(g_config.vsync);
+   Log.info("Using surface format {}, present mode {}", magic_enum::enum_name(surfaceFormat),
+            magic_enum::enum_name(presentMode));
+   const auto size = window::get_window_size();
+diff --git a/graphics/aurora/lib/webgpu/gpu.hpp b/graphics/aurora/lib/webgpu/gpu.hpp
+index 2fc8cd1..c1c582a 100644
+--- a/graphics/aurora/lib/webgpu/gpu.hpp
++++ b/graphics/aurora/lib/webgpu/gpu.hpp
+@@ -3,6 +3,7 @@
+ #include <aurora/aurora.h>
+ #include <aurora/math.hpp>
+ 
++#include "surface.hpp"
+ #include "wgpu.hpp"
+ 
+ #include <array>
+@@ -44,7 +45,7 @@ struct Viewport {
+ 
+ extern wgpu::Device g_device;
+ extern wgpu::Queue g_queue;
+-extern wgpu::Surface g_surface;
++extern Surface g_surface;
+ extern wgpu::BackendType g_backendType;
+ extern GraphicsConfig g_graphicsConfig;
+ extern TextureWithSampler g_frameBuffer;
+diff --git a/graphics/aurora/lib/webgpu/surface.hpp b/graphics/aurora/lib/webgpu/surface.hpp
+new file mode 100644
+index 0000000..c8b30ae
+--- /dev/null
++++ b/graphics/aurora/lib/webgpu/surface.hpp
+@@ -0,0 +1,67 @@
++#pragma once
++
++// The window's surface, or a texture standing in for it when SDL runs without a
++// display (SDL_VIDEO_DRIVER=offscreen), so that frames can be rendered and
++// dumped (AURORA_FRAME_DUMP) on a machine with a GPU but no screen.
++
++#include <webgpu/webgpu_cpp.h>
++
++#include <utility>
++
++namespace aurora::webgpu {
++class Surface {
++public:
++  Surface() = default;
++  explicit Surface(wgpu::Surface window) : m_window(std::move(window)) {}
++  static Surface offscreen() {
++    Surface out;
++    out.m_offscreen = true;
++    return out;
++  }
++
++  explicit operator bool() const { return m_offscreen || m_window; }
++  bool is_offscreen() const { return m_offscreen; }
++  // Null when offscreen, which any adapter is compatible with.
++  const wgpu::Surface& window() const { return m_window; }
++
++  void Configure(const wgpu::SurfaceConfiguration* config) {
++    if (!m_offscreen) {
++      m_window.Configure(config);
++      return;
++    }
++    const wgpu::TextureDescriptor descriptor{
++        .label = "Offscreen surface",
++        .usage = config->usage,
++        .size = {config->width, config->height},
++        .format = config->format,
++    };
++    m_texture = config->device.CreateTexture(&descriptor);
++  }
++
++  void Unconfigure() {
++    if (m_offscreen)
++      m_texture = {};
++    else
++      m_window.Unconfigure();
++  }
++
++  void GetCurrentTexture(wgpu::SurfaceTexture* out) const {
++    if (!m_offscreen) {
++      m_window.GetCurrentTexture(out);
++      return;
++    }
++    out->texture = m_texture;
++    out->status = m_texture ? wgpu::SurfaceGetCurrentTextureStatus::SuccessOptimal
++                            : wgpu::SurfaceGetCurrentTextureStatus::Error;
++  }
++
++  wgpu::ConvertibleStatus Present() const {
++    return m_offscreen ? wgpu::ConvertibleStatus{wgpu::Status::Success} : m_window.Present();
++  }
++
++private:
++  wgpu::Surface m_window;
++  wgpu::Texture m_texture;
++  bool m_offscreen = false;
++};
++} // namespace aurora::webgpu
