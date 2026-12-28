@@ -14,6 +14,7 @@ typedef struct DiscStream {
     u32 next_start, next_length; /* what follows at the end of the track */
     u64 position;                /* bytes past start, times SAMPLES * CPU_HZ */
     u64 updated;                 /* cycle count of the last update */
+    s64 read_next;               /* the sample after the last one read */
 
     /* The block decoded last. */
     u32 decoded_start, decoded_block;

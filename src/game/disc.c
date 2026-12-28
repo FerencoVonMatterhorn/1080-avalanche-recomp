@@ -29,6 +29,7 @@ void disc_stream_update(Machine* m)
     s->position += cycles * STREAM_BLOCK * STREAM_HZ;
     while (s->playing && s->position >= s->length * STREAM_UNIT) {
         s->position -= s->length * STREAM_UNIT;
+        s->read_next -= s->length / STREAM_BLOCK * STREAM_SAMPLES;
         s->start = s->next_start;
         s->length = s->next_length;
         if (s->stop_at_end || !s->length) *s = (DiscStream){.updated = m->cycles};
@@ -82,7 +83,11 @@ bool disc_stream_read(Machine* m, s16 (*out)[2], u32 frames)
     disc_stream_update(m);
     if (!s->playing || !(m->audio.ai_regs[3] & 1)) return false;
     if (!(m->audio.ai_regs[3] & 2)) machine_stub(m, "AI: a 32 kHz music track is played at 48 kHz");
-    const u64 position = s->position / ((u64)STREAM_BLOCK * CPU_HZ);
+    /* Go on where the last read ended: the time, rounded to a sample, can be one off. */
+    u64 position = s->position / ((u64)STREAM_BLOCK * CPU_HZ);
+    const s64 ahead = s->read_next - (s64)position;
+    if (s->read_next >= 0 && ahead >= -2 && ahead <= 2) position = (u64)s->read_next;
+    s->read_next = (s64)(position + frames);
     const u64 end = (u64)s->length / STREAM_BLOCK * STREAM_SAMPLES;
     for (u32 i = 0; i < frames; i++) {
         u64 sample = position + i;
@@ -111,6 +116,7 @@ static void stream_start(Machine* m, u32 start, u32 length)
             s->start = start;
             s->length = length;
             s->position = 0;
+            s->read_next = 0;
             s->playing = length != 0;
         }
     }
