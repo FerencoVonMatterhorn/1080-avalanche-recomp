@@ -1,0 +1,33 @@
+--- a/graphics/aurora/lib/gfx/gxcore_draw.cpp
++++ b/graphics/aurora/lib/gfx/gxcore_draw.cpp
+@@ -1036,22 +1036,25 @@
+   // On the GameCube that stretches the top 480 lines by 1.1 and Alex drops
+   // out of line with the photo; copy all 528 lines instead, so the full-screen
+   // draw shows the scene where it was. DOL_PAL_COPY_480=1 copies 480 lines.
+-  uint32_t srcHeight = cmd.height;
++  // A half-size texture copy arrives with its destination size (the frontend
++  // halves it); the source is twice that, not the top left quarter.
++  const uint32_t scaleShift = !is_xfb && cmd.half_scale ? 1u : 0u;
++  const uint32_t srcWidth = cmd.width << scaleShift;
++  uint32_t srcHeight = cmd.height << scaleShift;
+   {
+     static const bool keep480 = std::getenv("DOL_PAL_COPY_480") != nullptr;
+     const auto [fbW, fbH] = gx::logical_fb_size();
+-    if (!is_xfb && !keep480 && cmd.src_x == 0u && cmd.src_y == 0u && cmd.width == fbW &&
+-        cmd.height == 480u && fbH == 528u)
++    if (!is_xfb && !keep480 && cmd.src_x == 0u && cmd.src_y == 0u && srcWidth == fbW &&
++        srcHeight == 480u && fbH == 528u)
+       srcHeight = fbH;
+   }
+   const gfx::ClipRect srcRect = gx::map_logical_scissor(gfx::ClipRect{
+       .x = static_cast<int32_t>(cmd.src_x),
+       .y = static_cast<int32_t>(cmd.src_y),
+-      .width = static_cast<int32_t>(cmd.width),
++      .width = static_cast<int32_t>(srcWidth),
+       .height = static_cast<int32_t>(srcHeight),
+   });
+   // U8: half_scale halves destination dims (TextureEncoder box 2:1).
+-  const uint32_t scaleShift = cmd.half_scale ? 1u : 0u;
+   const uint32_t dstWidth =
+       static_cast<uint32_t>(std::max(srcRect.width >> scaleShift, 1));
+   uint32_t dstHeight =

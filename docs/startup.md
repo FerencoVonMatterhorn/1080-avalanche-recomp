@@ -98,7 +98,7 @@ patches in `patches/gxruntime-window`, kept apart from the one for the headless 
 ```sh
 git -C deps/GXRuntime worktree add --detach ../GXRuntime-gfx 8a47b0e
 for patch in gxruntime-read-be32 gxruntime-window/0001-eternal-darkness gxruntime-window/0002-offscreen-and-mingw \
-    gxruntime-window/0003-shadow-depth-copy; do
+    gxruntime-window/0003-shadow-depth-copy gxruntime-window/0004-half-size-copy; do
   git -C deps/GXRuntime-gfx apply "$PWD/patches/$patch.patch"
 done
 cmake -S . -B build/window -DGAME_WINDOW=ON -DGXRUNTIME_SOURCE_DIR="$PWD/deps/GXRuntime-gfx" \
