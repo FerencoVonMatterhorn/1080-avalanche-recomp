@@ -1,0 +1,65 @@
+#ifndef GAME_MACHINE_H
+#define GAME_MACHINE_H
+
+#include <stdio.h>
+
+#include "core/cpu.h"
+#include "gxruntime/audio_dma.h"
+#include "gxruntime/cp.h"
+#include "gxruntime/di.h"
+#include "gxruntime/exi.h"
+#include "gxruntime/interrupts.h"
+#include "gxruntime/mi.h"
+#include "gxruntime/mmio_bus.h"
+#include "gxruntime/pe.h"
+#include "gxruntime/si.h"
+
+enum {
+    CPU_HZ = 486000000,
+    CYCLES_PER_TICK = 12, /* the time base runs at a quarter of the 162 MHz bus */
+    CYCLES_PER_FIELD = (int)(CPU_HZ / 59.94),
+    LOCKED_CACHE_SIZE = 0x4000,
+};
+
+typedef struct Machine {
+    CPUState cpu;
+    DolMmioBus bus;
+    DolInterrupts interrupts;
+    DolExi exi;
+    DolSiDevice si;
+    DolDi di;
+    DolMi mi;
+    DolPe pe;
+    DolCp cp;
+    DolAudioDma audio;
+    u32 spr[1024];
+    u8 locked_cache[LOCKED_CACHE_SIZE];
+    FILE* disc;
+
+    u64 cycles;        /* guest cycles before the current dispatch */
+    s64 slice;         /* downcount when the current dispatch began */
+    u64 next_retrace;
+    bool decrementer_pending;
+
+    bool stopped;
+    u32 stop_pc;
+    char stop_reason[160];
+} Machine;
+
+bool machine_init(Machine* m);
+void machine_free(Machine* m);
+
+u64 machine_now(const Machine* m);
+/* Stop at the next dispatch boundary. Only the first reason is kept. */
+void machine_stop(Machine* m, u32 pc, const char* format, ...)
+    __attribute__((format(printf, 3, 4)));
+/* Account for a finished dispatch and raise device events that became due. */
+void machine_advance(Machine* m);
+/* Handle a CPU exception or pending interrupt before the next dispatch. */
+void machine_exceptions(Machine* m);
+
+/* Log a stubbed or simplified behavior the first time it is used. */
+void machine_stub(Machine* m, const char* name);
+void machine_print_stubs(FILE* out);
+
+#endif

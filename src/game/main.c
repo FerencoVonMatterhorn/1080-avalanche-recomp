@@ -1,0 +1,122 @@
+/* Headless startup runner for a recompiled GTEE01 main.dol. */
+#include <errno.h>
+#include <getopt.h>
+#include <inttypes.h>
+#include <signal.h>
+#include <stdlib.h>
+#include <string.h>
+#include <unistd.h>
+
+#include "game/gtee01.h"
+#include "game/machine.h"
+#include "game/trace.h"
+#include "generated.h"
+#include "gxruntime/boot.h"
+#include "gxruntime/headless_backend.h"
+#include "gxruntime/loader.h"
+
+_Static_assert(DOLRECOMP_ENTRY_POINT == GTEE01_ENTRY, "not GTEE01 revision 0");
+
+static volatile sig_atomic_t timed_out;
+static void on_alarm(int signal)
+{
+    (void)signal;
+    timed_out = 1;
+}
+
+static void usage(const char* program)
+{
+    fprintf(stderr,
+            "usage: %s [options] main.dol\n"
+            "  --iso FILE         disc image, opened read-only\n"
+            "  --map FILE         function names for the trace\n"
+            "  --trace FILE       log function entries (cycle, address, lr, r1, r3)\n"
+            "  --trace-unique     log only the first entry of each function\n"
+            "  --trace-limit N    stop logging after N lines (default 200000)\n"
+            "  --max-cycles N     stop after N guest cycles (default 2 guest seconds)\n"
+            "  --timeout SECONDS  stop after this much real time (default 60)\n",
+            program);
+    exit(EXIT_FAILURE);
+}
+
+static u64 number(const char* text)
+{
+    char* end;
+    errno = 0;
+    const u64 value = strtoull(text, &end, 0);
+    if (errno || end == text || *end) {
+        fprintf(stderr, "not a number: %s\n", text);
+        exit(EXIT_FAILURE);
+    }
+    return value;
+}
+
+int main(int argc, char** argv)
+{
+    static const struct option long_options[] = {
+        {"iso", 1, 0, 'i'},         {"map", 1, 0, 'm'},          {"trace", 1, 0, 't'},
+        {"trace-unique", 0, 0, 'u'}, {"trace-limit", 1, 0, 'l'}, {"max-cycles", 1, 0, 'c'},
+        {"timeout", 1, 0, 's'},     {0, 0, 0, 0},
+    };
+    static Machine m;
+    const char *iso = NULL, *map = NULL, *trace = NULL;
+    TraceOptions options = {.limit = 200000};
+    u64 max_cycles = 2ull * CPU_HZ;
+    unsigned timeout = 60;
+    for (int c; (c = getopt_long(argc, argv, "", long_options, NULL)) != -1;) {
+        switch (c) {
+        case 'i': iso = optarg; break;
+        case 'm': map = optarg; break;
+        case 't': trace = optarg; break;
+        case 'u': options.unique = true; break;
+        case 'l': options.limit = number(optarg); break;
+        case 'c': max_cycles = number(optarg); break;
+        case 's': timeout = (unsigned)number(optarg); break;
+        default: usage(argv[0]);
+        }
+    }
+    if (optind + 1 != argc) usage(argv[0]);
+
+    if (!machine_init(&m)) return EXIT_FAILURE;
+    if (iso && !(m.disc = fopen(iso, "rb"))) return perror(iso), EXIT_FAILURE;
+    if (map && !trace_load_map(map)) return perror(map), EXIT_FAILURE;
+    if (trace && !(options.out = fopen(trace, "w"))) return perror(trace), EXIT_FAILURE;
+    trace_start(options);
+
+    DolLayout layout;
+    if (!dol_load_into_ram(&m.cpu, argv[optind], &layout)) return EXIT_FAILURE;
+    if (layout.entry_point != GTEE01_ENTRY) {
+        fputs("main.dol does not match the compiled game\n", stderr);
+        return EXIT_FAILURE;
+    }
+    DolHeadlessBackend backend;
+    dol_headless_backend_init(&backend);
+    dol_headless_backend_install(&backend);
+    boot_setup_os_globals(&m.cpu, &layout);
+    m.cpu.msr = 0x2030u; /* FP and address translation on, as the IPL leaves them */
+    m.cpu.pc = GTEE01_ENTRY;
+
+    signal(SIGALRM, on_alarm);
+    alarm(timeout);
+    while (!m.stopped) {
+        const u32 pc = m.cpu.pc;
+        if (!dolrecomp_call_original(&m.cpu, pc)) {
+            machine_stop(&m, pc, "no recompiled code at 0x%08" PRIX32, pc);
+            break;
+        }
+        machine_advance(&m);
+        machine_exceptions(&m);
+        if (m.cycles >= max_cycles) machine_stop(&m, m.cpu.pc, "cycle limit reached");
+        if (timed_out) machine_stop(&m, m.cpu.pc, "timeout after %u seconds", timeout);
+    }
+
+    fflush(stdout);
+    printf("\nStopped at 0x%08" PRIX32 " after %" PRIu64 " cycles: %s\n", m.stop_pc, m.cycles,
+           m.stop_reason);
+    trace_print_summary(stdout);
+    machine_print_stubs(stdout);
+    if (options.out) fclose(options.out);
+    dol_platform_reset();
+    machine_free(&m);
+    return EXIT_SUCCESS;
+}
