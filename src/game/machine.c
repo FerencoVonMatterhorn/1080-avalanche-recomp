@@ -323,6 +323,12 @@ BUS_WRITE(write_pi_fifo)
 static void gather_to_ram(Machine* m, u64 value, u8 size)
 {
     WriteGather* gather = &m->gather;
+    if (gather->used < sizeof gather->line - sizeof value) { /* the line stays unfinished */
+        value = __builtin_bswap64(value << (64 - 8 * size));
+        memcpy(gather->line + gather->used, &value, sizeof value);
+        gather->used += size;
+        return;
+    }
     while (size--) {
         gather->line[gather->used++] = (u8)(value >> 8 * size);
         if (gather->used < sizeof gather->line) continue;
@@ -354,7 +360,8 @@ static void write_fifo(Machine* m, u64 value, u8 size)
         /* A line left unfinished when the FIFO changed ends up here. */
         for (u32 i = 0; i < m->gather.used; ++i) m->video->fifo_write(m->gather.line[i], 1);
         m->video->fifo_write(value, size);
-    } else {
+    } else if (!m->fifo_dropped) {
+        m->fifo_dropped = true;
         machine_stub(m, "GX: nothing is drawn; only draw-done and draw-sync are answered");
     }
     m->gather.used = 0;
@@ -468,8 +475,10 @@ void machine_advance(Machine* m)
         pad_poll(m);
         m->devices_used = true;
     }
-    if (m->frame_ready && m->video) m->video->show_frame(m);
-    m->frame_ready = false;
+    if (m->frame_ready) {
+        m->frame_ready = false;
+        if (m->video) m->video->show_frame(m);
+    }
     /* The AI consumes one 32-byte block per 8 stereo samples. */
     while (m->cycles >= m->next_audio_block) {
         m->next_audio_block += CPU_HZ / m->audio.chunks_per_second;

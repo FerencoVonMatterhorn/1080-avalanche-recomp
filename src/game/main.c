@@ -74,8 +74,9 @@ static int run_game(void* user)
             break;
         }
         machine_advance(m);
-        machine_skip_idle(m);
-        machine_exceptions(m);
+        if (m->cpu.pc == GTEE01_IDLE_LOOP) machine_skip_idle(m);
+        if (m->cpu.exception || m->decrementer_pending ||
+            (m->interrupts.pi_cause & m->interrupts.pi_mask)) machine_exceptions(m);
         if (m->cycles >= run->max_cycles) machine_stop(m, m->cpu.pc, "cycle limit reached");
         if (dispatches % 4096 == 0 && difftime(time(NULL), started) >= run->timeout)
             machine_stop(m, m->cpu.pc, "timeout after %u seconds", run->timeout);

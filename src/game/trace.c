@@ -7,7 +7,7 @@
 #include "game/gtee01.h"
 #include "game/machine.h"
 
-enum { RECENT = 24, SLOTS = (GTEE01_TEXT_END - GTEE01_TEXT_START) / 4 };
+enum { RECENT = 32, SLOTS = (GTEE01_TEXT_END - GTEE01_TEXT_START) / 4 };
 
 typedef struct Entry {
     u64 cycle;
@@ -105,8 +105,8 @@ void game_trace_entry(CPUState* cpu, u32 address)
 {
     Machine* m = cpu->external_user_data;
     if (m->stopped) return;
-    const Entry entry = {machine_now(m), address, cpu->lr, cpu->gpr[1], cpu->gpr[3]};
-    recent[entry_count++ % RECENT] = entry;
+    Entry* entry = &recent[entry_count++ % RECENT];
+    *entry = (Entry){m->cycles + (u64)(m->slice - cpu->downcount), address, cpu->lr, cpu->gpr[1], cpu->gpr[3]};
     const bool first = !seen[slot(address)];
     if (first) {
         seen[slot(address)] = 1;
@@ -114,7 +114,7 @@ void game_trace_entry(CPUState* cpu, u32 address)
     }
     if (options.out && logged < options.limit && (first || !options.unique)) {
         ++logged;
-        print_entry(options.out, &entry);
+        print_entry(options.out, entry);
     }
     if (address == GTEE01_OS_REPORT) echo_report(cpu);
 }

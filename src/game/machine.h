@@ -61,6 +61,7 @@ typedef struct Machine {
     DolAudioDma audio;
     Audio sound;
     Dsp dsp;
+    bool fifo_dropped;
     bool fifo_bp_command; /* the last FIFO write started a BP command */
     u16 pe_enables;
     WriteGather gather;
