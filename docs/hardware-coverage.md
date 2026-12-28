@@ -50,7 +50,7 @@ Most serious first.
 | Beam position (`0xCC00202C`, `0xCC00202E`) is 0 | `VIGetNextField` always gives the same field. Only movies marked as odd-field or even-field use it, and all 16 movies on the disc are marked as neither | read, movie headers checked |
 | The same, for mode changes | `getCurrentFieldEvenOdd` returns 0, and with that `__VIRetraceHandler` **never applies a new video mode**. The mode set at startup equals `VIInit`'s, so no change is waiting (checked in a RAM dump) | read and tested |
 | No command processor interrupt | It only matters when the GPU is behind the CPU, and here it never is. The game sets a breakpoint every frame but no callback for it | read |
-| Two draw-sync tokens close together give one interrupt | The game sets no token callback. It polls the register for `0xB000` in `frame_end` | read |
+| Two draw-sync tokens close together give one interrupt | The game sets no token callback. It polls the register for `0xB000` in `frame_end`, and nothing waits for `0xB001` at the start of a frame | read |
 | Draw-done and tokens are recognised by the byte `0x61` before a word | Vertex data could look the same, so only writes from the SDK's draw-sync and draw-done functions count | tested |
 | Counters at `0xCC00404E` and `0xCC004050` stay 0 | `GXAbortFrame` and `__GXShutdown` wait until they stop changing | tested in the reset run |
 | No memory, error, debugger or reset button interrupts | Nothing raises them | inference |

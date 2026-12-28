@@ -250,7 +250,9 @@ BUS_WRITE(write_mi)
     return dol_mi_mmio_write(&((Machine*)user)->mi, ea, size, value);
 }
 /* The GPU works beside the CPU. When the game asks how far it is, it is about
- * to reuse memory that the GPU reads, so let it finish first. */
+ * to reuse memory that the GPU reads, so let it finish first. This stops the
+ * game until everything is drawn and the last frame is shown, so once a frame
+ * has to be enough: at a token other than the one that starts a frame. */
 static void finish_drawing(Machine* m)
 {
     if (m->video) m->video->finish();
@@ -258,7 +260,6 @@ static void finish_drawing(Machine* m)
 BUS_READ(read_pe)
 {
     (void)cpu;
-    if (ea == DOL_PE_BASE + DOL_PE_TOKEN_OFF) finish_drawing(user);
     return dol_pe_mmio_read(&((Machine*)user)->pe, ea, size, value);
 }
 BUS_WRITE(write_pe)
@@ -268,8 +269,7 @@ BUS_WRITE(write_pe)
 }
 BUS_READ(read_cp)
 {
-    (void)cpu;
-    finish_drawing(user);
+    if (cpu->pc - GTEE01_GET_FIFO_PTRS >= GTEE01_GET_FIFO_PTRS_SIZE) finish_drawing(user);
     *value = dol_cp_mmio_read(&((Machine*)user)->cp, ea, size);
     return true;
 }
@@ -382,7 +382,7 @@ static void write_fifo(Machine* m, u64 value, u8 size)
             }
             break;
         case 0x48: /* draw sync token with an interrupt */
-            finish_drawing(m);
+            if (token != GTEE01_FRAME_BEGIN_TOKEN) finish_drawing(m);
             dol_interrupts_set_source(&m->interrupts, DOL_PI_CAUSE_PE_TOKEN, true);
             /* fall through */
         case 0x47: /* draw sync token */

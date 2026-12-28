@@ -12,6 +12,11 @@
 /* GXSetDrawSync, GXReadDrawSync and GXSetDrawDone, in this order. */
 #define GTEE01_DRAW_SYNC 0x80155788u
 #define GTEE01_DRAW_SYNC_SIZE 0x158u
+/* The token at the start of each frame. Nothing waits for it, only for 0xB000 in frame_end. */
+#define GTEE01_FRAME_BEGIN_TOKEN 0xB001u
+/* GXGetFifoPtrs. The game only keeps the highest fill level of the FIFO from it. */
+#define GTEE01_GET_FIFO_PTRS 0x801542C8u
+#define GTEE01_GET_FIFO_PTRS_SIZE 0x98u
 /* 448/480. Only the race cameras' aspect ratio is made from it. */
 #define GTEE01_ASPECT_FACTOR 0x802E2928u
 /* The 2D display, for wide.c. */

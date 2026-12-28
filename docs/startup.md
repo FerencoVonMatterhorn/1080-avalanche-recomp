@@ -67,10 +67,20 @@ fast as real time. The program needs a processor with AVX2 and FMA (Intel since 
 `--record FILE.wav` writes the sound to a file (game audio, so keep it out of the repo). In a recording of that run the
 movie, the menus and the race all have sound. It has only been measured, not listened to.
 
-With a window, the game and the drawing run on separate threads (GXRuntime's design from Eternal Darkness). The game
-waits for the drawing at each draw-done, at draw-sync tokens and when it reads the command processor's registers, because
-it may reuse the memory afterwards. In a 50-second run with software rendering the busiest thread went from 42 to 22
-seconds of work. `DOL_GX_THREAD=0` goes back to one thread.
+With a window, the game and the drawing run on separate threads (GXRuntime's design from Eternal Darkness). In a 50-second
+run with software rendering the busiest thread went from 42 to 22 seconds of work. `DOL_GX_THREAD=0` goes back to one
+thread. The game waits for the drawing where it may reuse the memory afterwards: at each draw-done, at the draw-sync token
+`0xB000` in `frame_end`, and when it reads the command processor's registers. Two things at the start of each frame look
+the same but need no wait:
+
+- the token `0xB001`: nothing polls for it, and the game has no token callback
+- `GXGetFifoPtrs`: all five callers only keep the highest fill level of the FIFO
+
+Waiting there as well meant 9 waits a frame instead of 1, and the first of them also waited until the last picture was
+shown. The game code needs 10 to 12 of the 16.7 ms of a field in a race (Core i5-11500), so it fell behind. The renderer
+also has to be told of a field after the wait for real time, or it holds pictures back for too long. On the server, with
+the GPU's work left out, the first 48 guest seconds up to the race ran at 48.8 fields a second before both changes and at
+59.8 after them. Compiling the game's code with `-O2` instead of `-O1` made no difference.
 
 ## Memory card
 

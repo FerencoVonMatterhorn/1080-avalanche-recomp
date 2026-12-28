@@ -87,7 +87,6 @@ static void retrace(Machine* m)
     static const u64 field_ns = (u64)(1e9 / 59.94);
     static u64 began;
     dol_aurora_pump_events_if_idle();
-    dol_aurora_note_retrace();
     if (!dol_aurora_gx_threaded()) fullscreen_key();
     /* The runtime handles events when it shows a frame; without new frames the
      * request to close still waits in the queue. */
@@ -103,6 +102,7 @@ static void retrace(Machine* m)
     log_pauses(m, began, now, lost);
     began = early ? next_field_ns : now; /* waking up late counts as well */
     if (early) SDL_DelayPrecise(next_field_ns - now);
+    dol_aurora_note_retrace(); /* after the wait: the pace of the pictures is counted from here */
     next_field_ns += field_ns;
 }
 
