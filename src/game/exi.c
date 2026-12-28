@@ -67,11 +67,39 @@ static u8 clock_byte(Machine* m, bool write, u8 value)
     }
     const u32 position = (address - 0x20000100u) / 64 + offset;
     if (address >= 0x20000100u && position < sizeof c->sram) {
-        if (write && wants_write) c->sram[position] = value;
+        if (write && wants_write && c->sram[position] != value) {
+            c->sram[position] = value;
+            c->changed = true;
+        }
         return c->sram[position];
     }
     if (address < 0x20000000u) machine_stub(m, "EXI: the console's boot ROM (fonts) reads as zero");
     return 0;
+}
+
+static void save_settings(ClockChip* c)
+{
+    c->changed = false;
+    if (!c->file) return;
+    FILE* file = fopen(c->file, "wb");
+    const bool written = file && fwrite(c->sram, 1, sizeof c->sram, file) == sizeof c->sram;
+    if ((file && fclose(file) != 0) || !written) perror(c->file);
+}
+
+void exi_keep_settings(Machine* m, const char* path)
+{
+    u8 saved[sizeof m->clock.sram], sums[SRAM_SETTINGS];
+    m->clock.file = path;
+    FILE* file = fopen(path, "rb");
+    if (!file) return; /* written when the game changes a setting */
+    const bool complete = fread(saved, 1, sizeof saved, file) == sizeof saved && fgetc(file) == EOF;
+    fclose(file);
+    if (complete) {
+        memcpy(sums, saved, sizeof sums);
+        sram_checksums(saved);
+    }
+    if (complete && memcmp(sums, saved, sizeof sums) == 0) memcpy(m->clock.sram, saved, sizeof saved);
+    else fprintf(stderr, "%s is damaged; using the standard settings\n", path);
 }
 
 /* --- Memory card -------------------------------------------------------- */
@@ -268,6 +296,7 @@ void exi_select(Machine* m, u32 channel, u32 old_status)
     const u32 after = (m->exi.channels[0].status & DOL_EXI_STATUS_CHIP_SELECT_MASK) >> 7;
     if (before == after) return;
     if (before == SELECT_CARD && m->card.data) card_deselected(m);
+    if (m->clock.changed) save_settings(&m->clock);
     m->card.received = 0;
     m->card.command = 0xFF;
     m->clock.received = m->clock.command = 0;

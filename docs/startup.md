@@ -60,7 +60,11 @@ seconds of work. `DOL_GX_THREAD=0` goes back to one thread.
 Slot A holds a card with 251 blocks, kept in a file: `memory-card.raw` in the current directory when there is a window,
 or the one named with `--card FILE`. A missing file is created as an empty, formatted card. Checked in saved frames: the
 game offers to create its save, writes it (`Gameslot_1`), and reports "GAME DATA has been loaded" on the next start. The
-file is a raw card image like the ones Dolphin uses, but moving saves between the two has not been tried.
+file is a raw card image like the ones Dolphin uses, but moving saves between the two has not been tried. A second copy of
+the game that wants the same file is refused.
+
+The console's own settings, such as mono sound, are kept in `console-settings.bin` beside it, or in the file named with
+`--settings FILE`.
 
 ## How to run it
 
@@ -860,7 +864,7 @@ The runner prints the ones marked * when they are used.
 - Disc, EXI, SI and ARAM transfers finish at once.
 - * The boot ROM behind EXI, which holds fonts, reads as zero.
 - * Streamed music always plays at 48 kHz, even if the game asks for 32 kHz.
-- SRAM settings are not kept between runs. Slot B is empty.
+- Slot B is empty.
 - Controllers are polled once per field, not as often as the game asks.
 - The video beam position does not advance.
 - The apploader is not run. Its results (file table, BI2 and arena end) are rebuilt from the disc.

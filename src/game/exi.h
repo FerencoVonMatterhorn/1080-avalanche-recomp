@@ -13,6 +13,8 @@ typedef struct ClockChip {
     u32 command, received; /* command bytes so far */
     u32 offset;
     u8 sram[64];
+    const char* file;      /* keeps the SRAM between runs, or NULL */
+    bool changed;
     u32 seconds;           /* since 2000 when the game started */
 } ClockChip;
 
@@ -32,6 +34,10 @@ void exi_free(struct Machine* m);
 
 /* Sets the clock; it stays at the start of 2000 otherwise. */
 void exi_set_clock(struct Machine* m, u32 seconds_since_2000);
+
+/* Keeps the console's settings (sound mode, language) in a file. Call it before
+ * inserting a card. The path is used until the end. */
+void exi_keep_settings(struct Machine* m, const char* path);
 
 /* Opens a raw memory card image, as Dolphin uses them, or creates one. */
 bool exi_insert_card(struct Machine* m, const char* path);

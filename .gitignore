@@ -16,3 +16,4 @@ __pycache__/
 *.7[zZ]
 *.[wW][aA][vV]
 *.raw
+console-settings.bin

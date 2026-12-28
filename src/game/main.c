@@ -30,6 +30,8 @@ static void usage(const char* program)
             "  --iso FILE         disc image, opened read-only\n"
             "  --card FILE        memory card for slot A, created when missing (default with a\n"
             "                     window: memory-card.raw)\n"
+            "  --settings FILE    keeps the console's settings, such as mono sound (default with a\n"
+            "                     window: console-settings.bin)\n"
             "  --map FILE         function names for the trace\n"
             "  --trace FILE       log function entries (cycle, address, lr, r1, r3)\n"
             "  --trace-unique     log only the first entry of each function\n"
@@ -138,15 +140,15 @@ int main(int argc, char** argv)
         {"iso", 1, 0, 'i'},         {"map", 1, 0, 'm'},          {"trace", 1, 0, 't'},
         {"trace-unique", 0, 0, 'u'}, {"trace-limit", 1, 0, 'l'}, {"max-cycles", 1, 0, 'c'},
         {"timeout", 1, 0, 's'},     {"dump-ram", 1, 0, 'd'},     {"press", 1, 0, 'p'},
-        {"record", 1, 0, 'r'},     {"card", 1, 0, 'k'},
+        {"record", 1, 0, 'r'},     {"card", 1, 0, 'k'},      {"settings", 1, 0, 'g'},
         {0, 0, 0, 0},
     };
     static Machine m;
     const char *iso = NULL, *map = NULL, *trace = NULL, *dump = NULL;
 #ifdef GAME_WINDOW
-    const char* card = "memory-card.raw";
+    const char *card = "memory-card.raw", *settings = "console-settings.bin";
 #else
-    const char* card = NULL;
+    const char *card = NULL, *settings = NULL;
 #endif
     TraceOptions options = {.limit = 200000};
 #ifdef GAME_WINDOW
@@ -161,6 +163,7 @@ int main(int argc, char** argv)
         case 'i': iso = optarg; break;
         case 'm': map = optarg; break;
         case 'k': card = optarg; break;
+        case 'g': settings = optarg; break;
         case 't': trace = optarg; break;
         case 'u': options.unique = true; break;
         case 'l': options.limit = number(optarg); break;
@@ -187,6 +190,7 @@ int main(int argc, char** argv)
     dol_headless_backend_init(&backend);
     dol_headless_backend_install(&backend);
     if (!load_game(&m, argv[optind], iso)) return EXIT_FAILURE;
+    if (settings) exi_keep_settings(&m, settings);
     if (card && !exi_insert_card(&m, card))
         return fail("The memory card file could not be opened or created."), EXIT_FAILURE;
 #ifdef GAME_WINDOW

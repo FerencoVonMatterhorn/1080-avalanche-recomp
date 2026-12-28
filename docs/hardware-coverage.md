@@ -39,7 +39,7 @@ Most serious first.
 | Leaving for the console's memory card screen (the purpose is an inference; the call asks the console to open its menu) | write to `0xCC003024` in `Reset` (`0x80138B78`) | The game starts again from the beginning. **Tested** with a forced reset | The console restarts and opens its own menu | None needed; there is no console menu here |
 | A fatal error in the game | `PPCHalt` at `0x801334CC`, called by `OSPanic` | The program ends and says so; the window version shows a message. The stop was **tested** headless | Also stops | None needed |
 | A disc read fails | `cbForStateBusy` | The program ends and names the disc offset | The game shows a disc error screen | None needed. To show the game's own screen, return an error and also accept command `0xE3` (stop motor) in `src/game/disc.c` |
-| Mono sound chosen in the options | `OSSetSoundMode`, called at `0x80032468` | The console setting is forgotten when the program ends. Whether the save keeps its own copy was not checked | Kept by the console | Store the 64 bytes of SRAM in a file |
+| Mono sound chosen in the options | `OSSetSoundMode`, called at `0x80032468` | Kept in `console-settings.bin`. The file is tested; choosing mono in the game's menu was not | Kept by the console | None needed |
 | Progressive scan | `VIGetDTVStatus` in `0x80099328` | Never offered, because no component cable is reported | Offered with that cable | None needed. Reporting the cable alone would break the picture, see the beam position below |
 | LAN play | EXI channel 0, device 2 | No adapter answers | Broadband adapter | Needs a model of the adapter |
 
@@ -72,7 +72,7 @@ What the entries under "Stubs and simplifications" in [startup.md](startup.md#st
 | Streamed audio setup ignored | No | Nothing; the music plays |
 | Transfers finish at once | No order problem in any run so far | Shorter loading |
 | Boot ROM is zero | Its font is loaded at startup. The callers found that draw with it are the disc error and progressive scan screens; two more drawing functions have no known caller | Text would be missing there, but neither screen can appear now (read) |
-| Settings not kept | Sound mode only, see above | Mono has to be chosen again, unless the save restores it |
+| Settings | Sound mode only, see above | Nothing; they are kept in a file |
 | Slot B is empty | Slot A is enough to save; whether the game ever offers slot B was not traced | Saving to slot B is not possible |
 | One controller poll per field | No. The game asks for a poll at lines 0 and 246, and the last of those is about 1 ms before the next field | Nothing |
 | Beam position does not advance | No, see above | Nothing |

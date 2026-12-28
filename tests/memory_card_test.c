@@ -257,6 +257,41 @@ static void test_clock_and_sram(void)
     exi_free(&m);
 }
 
+/* The sound mode and the other settings survive the end of the program. */
+static void test_settings_file(void)
+{
+    u8 sram[64], again[64];
+    remove(path);
+    start();
+    exi_keep_settings(&m, path);
+    CHECK(!m.clock.changed);
+    sram_command(false, 0, sram, 64);
+    sram[0x13] &= (u8)~4; /* mono */
+    u16 sum = 0, inverse = 0;
+    for (int i = 0x0C; i < 0x14; i += 2) {
+        sum = (u16)(sum + read_be16(sram + i));
+        inverse = (u16)(inverse + (u16)~read_be16(sram + i));
+    }
+    write_be16(sram, sum);
+    write_be16(sram + 2, inverse);
+    sram_command(true, 0, sram, 64);
+    exi_free(&m);
+
+    start();
+    exi_keep_settings(&m, path);
+    sram_command(false, 0, again, 64);
+    CHECK(memcmp(sram, again, 64) == 0);
+    exi_free(&m);
+
+    FILE* file = fopen(path, "r+b"); /* a damaged file is not used */
+    CHECK(file && fseek(file, 0x13, SEEK_SET) == 0 && fputc(0xFF, file) == 0xFF && fclose(file) == 0);
+    start();
+    exi_keep_settings(&m, path);
+    CHECK(m.clock.sram[0x13] == 0x2C);
+    exi_free(&m);
+    remove(path);
+}
+
 static void test_new_card(void)
 {
     remove(path);
@@ -449,6 +484,7 @@ int main(int argc, char** argv)
     if (existing) return fclose(existing), printf("%s exists already\n", path), EXIT_FAILURE;
     if (!cpu_init(&m.cpu)) return EXIT_FAILURE;
     test_clock_and_sram();
+    test_settings_file();
     test_new_card();
     test_writes();
     test_other_serial();
