@@ -16,6 +16,42 @@ static bool read_disc(Machine* m, u64 disc_offset, u32 ram_offset, u32 size)
            fread(m->cpu.ram + ram_offset, 1, size, m->disc) == size;
 }
 
+/* Streamed tracks are ADPCM: 32 bytes hold 28 samples at 48 kHz. */
+enum { STREAM_BLOCK = 32, STREAM_SAMPLES = 28, STREAM_HZ = 48000 };
+#define STREAM_UNIT ((u64)STREAM_SAMPLES * CPU_HZ)
+
+void disc_stream_update(Machine* m)
+{
+    DiscStream* s = &m->stream;
+    const u64 cycles = m->cycles - s->updated;
+    s->updated = m->cycles;
+    if (!s->playing || !(m->audio.ai_regs[3] & 1)) return; /* AICR play bit */
+    s->position += cycles * STREAM_BLOCK * STREAM_HZ;
+    while (s->playing && s->position >= s->length * STREAM_UNIT) {
+        s->position -= s->length * STREAM_UNIT;
+        s->start = s->next_start;
+        s->length = s->next_length;
+        if (s->stop_at_end || !s->length) *s = (DiscStream){.updated = m->cycles};
+    }
+}
+
+static void stream_start(Machine* m, u32 start, u32 length)
+{
+    DiscStream* s = &m->stream;
+    if (!start && !length) {
+        s->stop_at_end = true;
+    } else if (!s->stop_at_end) {
+        s->next_start = start;
+        s->next_length = length;
+        if (!s->playing) {
+            s->start = start;
+            s->length = length;
+            s->position = 0;
+            s->playing = length != 0;
+        }
+    }
+}
+
 static DolDiCommandResult execute(void* user, DolDiCommand* command)
 {
     Machine* m = user;
@@ -45,6 +81,32 @@ static DolDiCommandResult execute(void* user, DolDiCommand* command)
         return DOL_DI_COMMAND_COMPLETE;
     case 0xE0: /* last error: none */
         *command->immediate_data = 0;
+        return DOL_DI_COMMAND_COMPLETE;
+    case 0xE1: /* streamed audio: 0 starts or queues a track, 1 cancels */
+        machine_stub(m, "DVD: streamed audio advances with time but is not decoded");
+        disc_stream_update(m);
+        switch (command->command[0] >> 16 & 0xFF) {
+        case 0: stream_start(m, command->command[1] << 2, command->command[2]); break;
+        case 1: m->stream = (DiscStream){.updated = m->cycles}; break;
+        default:
+            machine_stop(m, m->cpu.pc, "unsupported stream command 0x%08" PRIX32, command->command[0]);
+            return DOL_DI_COMMAND_ERROR;
+        }
+        return DOL_DI_COMMAND_COMPLETE;
+    case 0xE2: /* streamed audio status */
+        disc_stream_update(m);
+        switch (command->command[0] >> 16 & 0xFF) {
+        case 0: *command->immediate_data = m->stream.playing; break;
+        case 1: /* reported in 32 KiB steps */
+            *command->immediate_data =
+                (m->stream.start + (u32)(m->stream.position / STREAM_UNIT)) >> 2 & ~0x1FFFu;
+            break;
+        case 2: *command->immediate_data = m->stream.start >> 2; break;
+        case 3: *command->immediate_data = m->stream.length; break;
+        default:
+            machine_stop(m, m->cpu.pc, "unsupported stream query 0x%08" PRIX32, command->command[0]);
+            return DOL_DI_COMMAND_ERROR;
+        }
         return DOL_DI_COMMAND_COMPLETE;
     case 0xE4: /* audio streaming buffer setup */
         machine_stub(m, "DVD: audio streaming setup is accepted and ignored");

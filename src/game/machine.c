@@ -254,6 +254,7 @@ BUS_READ(read_ai)
 BUS_WRITE(write_ai)
 {
     (void)cpu;
+    disc_stream_update(user);
     dol_audio_dma_ai_mmio_write(&((Machine*)user)->audio, ea - 0xCC006C00u, size, value);
     return true;
 }

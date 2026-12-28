@@ -5,6 +5,7 @@
 
 #include "core/cpu.h"
 #include "game/dsp.h"
+#include "game/disc.h"
 #include "gxruntime/audio_dma.h"
 #include "gxruntime/cp.h"
 #include "gxruntime/di.h"
@@ -45,6 +46,7 @@ typedef struct Machine {
     s64 slice;         /* downcount when the current dispatch began */
     u64 next_retrace;
     u64 next_audio_block;
+    DiscStream stream;
     bool decrementer_pending;
 
     bool stopped;
