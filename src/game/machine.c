@@ -258,20 +258,54 @@ BUS_WRITE(write_ai)
     return true;
 }
 
-/* Graphics are out of scope: FIFO data is dropped. The one command that needs an
- * answer is GXSetDrawDone, BP register 0x45 = 2, or GXDrawDone waits forever. */
+/* Graphics are out of scope: FIFO data is dropped. Only the pixel engine commands
+ * the CPU waits for are answered, as if the GPU ran instantly. The SDK writes
+ * them as the byte 0x61 followed by one word, which is what this looks for. */
 BUS_WRITE(write_fifo)
 {
     Machine* m = user;
     (void)cpu;
     (void)ea;
-    machine_stub(m, "GX: FIFO data is discarded; only draw-done is answered");
+    machine_stub(m, "GX: FIFO data is discarded; only draw-done and draw-sync are answered");
     m->fifo_bytes += size;
-    for (int shift = (size - 1) * 8; shift >= 0; shift -= 8) {
-        m->fifo_tail = m->fifo_tail << 8 | (value >> shift & 0xFF);
-        if ((m->fifo_tail & 0xFFFFFFFFFFull) == 0x6145000002ull)
-            dol_interrupts_commit_pe_finish(&m->interrupts);
+    if (m->fifo_bp_command && size == 4) {
+        const u16 token = (u16)value;
+        switch (value >> 24) {
+        case 0x45: /* draw done */
+            if (value & 2) dol_interrupts_commit_pe_finish(&m->interrupts);
+            break;
+        case 0x48: /* draw sync token with an interrupt */
+            dol_interrupts_set_source(&m->interrupts, DOL_PI_CAUSE_PE_TOKEN, true);
+            /* fall through */
+        case 0x47: /* draw sync token */
+            m->pe.words[DOL_PE_TOKEN_OFF / 2] = token;
+            break;
+        }
     }
+    m->fifo_bp_command = size == 1 && value == 0x61;
+    return true;
+}
+
+/* GXRuntime models only the finish half of the PE interrupt register. */
+enum { PE_ENABLES = 0x3, PE_TOKEN_STATUS = 0x4 };
+BUS_READ(read_pe_interrupt)
+{
+    Machine* m = user;
+    (void)cpu;
+    if (size != 2) return false;
+    *value = dol_interrupts_mmio_read(&m->interrupts, ea, size) | m->pe_enables;
+    if (dol_interrupts_pi_cause(&m->interrupts) & DOL_PI_CAUSE_PE_TOKEN) *value |= PE_TOKEN_STATUS;
+    return true;
+}
+BUS_WRITE(write_pe_interrupt)
+{
+    Machine* m = user;
+    (void)cpu;
+    if (size != 2) return false;
+    m->pe_enables = value & PE_ENABLES;
+    if (value & PE_TOKEN_STATUS)
+        dol_interrupts_set_source(&m->interrupts, DOL_PI_CAUSE_PE_TOKEN, false);
+    dol_interrupts_mmio_write(&m->interrupts, ea, size, value);
     return true;
 }
 
@@ -297,9 +331,9 @@ bool machine_init(Machine* m)
     dol_pe_init(&m->pe);
     dol_cp_init(&m->cp);
     dol_audio_dma_init(&m->audio);
-    /* The PE interrupt register lives in GXRuntime's interrupt block, so it
-     * has to be registered ahead of the rest of the PE. */
-    return dol_mmio_bus_register(&m->bus, DOL_PE_INTERRUPT_STATUS, 2, read_vi_pi, write_vi_pi, m) &&
+    /* The bus uses the first match, so this goes ahead of the rest of the PE. */
+    return dol_mmio_bus_register(&m->bus, DOL_PE_INTERRUPT_STATUS, 2, read_pe_interrupt,
+                                 write_pe_interrupt, m) &&
            dol_mmio_bus_register(&m->bus, DOL_CP_BASE, DOL_CP_REGISTER_BYTES, read_cp, write_cp, m) &&
            dol_mmio_bus_register(&m->bus, DOL_PE_BASE, DOL_PE_REGISTER_BYTES, read_pe, write_pe, m) &&
            dol_mmio_bus_register(&m->bus, DOL_VI_BASE, DOL_VI_REGISTER_BYTES, read_vi_pi, write_vi_pi, m) &&
