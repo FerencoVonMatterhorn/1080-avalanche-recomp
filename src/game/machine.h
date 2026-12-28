@@ -7,6 +7,7 @@
 #include "game/audio.h"
 #include "game/dsp.h"
 #include "game/disc.h"
+#include "game/exi.h"
 #include "game/pad.h"
 #include "gxruntime/audio_dma.h"
 #include "gxruntime/cp.h"
@@ -49,6 +50,8 @@ typedef struct Machine {
     DolMmioBus bus;
     DolInterrupts interrupts;
     DolExi exi;
+    ClockChip clock;
+    MemoryCard card;
     DolSiDevice si;
     DolDi di;
     DolMi mi;

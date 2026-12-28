@@ -50,6 +50,13 @@ is faster than real time there. The program needs a processor with AVX2 and FMA 
 `--record FILE.wav` writes the sound to a file (game audio, so keep it out of the repo). In a recording of that run the
 movie, the menus and the race all have sound. It has only been measured, not listened to.
 
+## Memory card
+
+Slot A holds a card with 251 blocks, kept in a file: `memory-card.raw` in the current directory when there is a window,
+or the one named with `--card FILE`. A missing file is created as an empty, formatted card. Checked in saved frames: the
+game offers to create its save, writes it (`Gameslot_1`), and reports "GAME DATA has been loaded" on the next start. The
+file is a raw card image like the ones Dolphin uses, but moving saves between the two has not been tried.
+
 ## How to run it
 
 The runner is an optional target. It needs `main.dol` and a plain ISO; neither belongs in the repo, and Git ignores
@@ -295,7 +302,7 @@ The runner prints the ones marked * when they are used.
   lists. Its resampling is linear, where the real one has a better filter.
 - * Streamed audio setup is ignored. The music itself is decoded.
 - Disc, EXI, SI and ARAM transfers finish at once.
-- No EXI device is attached: the clock, SRAM and memory cards read as empty.
+- The boot ROM behind EXI, which holds fonts, reads as zero. SRAM settings are not kept between runs. Slot B is empty.
 - Controllers are polled once per field, not as often as the game asks.
 - The AI sample counter (`0xCC006C08`) and the video beam position do not advance. The code at `0x80149308` would wait
   forever on that counter; it has not been reached.
@@ -303,4 +310,4 @@ The runner prints the ones marked * when they are used.
 
 ## Next step
 
-Add a memory card, then play through more of the game.
+Play through more of the game and fix what breaks.

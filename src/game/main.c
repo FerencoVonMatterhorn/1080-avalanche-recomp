@@ -26,6 +26,8 @@ static void usage(const char* program)
     fprintf(stderr,
             "usage: %s [options] main.dol\n"
             "  --iso FILE         disc image, opened read-only\n"
+            "  --card FILE        memory card for slot A, created when missing (default with a\n"
+            "                     window: memory-card.raw)\n"
             "  --map FILE         function names for the trace\n"
             "  --trace FILE       log function entries (cycle, address, lr, r1, r3)\n"
             "  --trace-unique     log only the first entry of each function\n"
@@ -57,11 +59,16 @@ int main(int argc, char** argv)
         {"iso", 1, 0, 'i'},         {"map", 1, 0, 'm'},          {"trace", 1, 0, 't'},
         {"trace-unique", 0, 0, 'u'}, {"trace-limit", 1, 0, 'l'}, {"max-cycles", 1, 0, 'c'},
         {"timeout", 1, 0, 's'},     {"dump-ram", 1, 0, 'd'},     {"press", 1, 0, 'p'},
-        {"record", 1, 0, 'r'},
+        {"record", 1, 0, 'r'},     {"card", 1, 0, 'k'},
         {0, 0, 0, 0},
     };
     static Machine m;
     const char *iso = NULL, *map = NULL, *trace = NULL, *dump = NULL;
+#ifdef GAME_WINDOW
+    const char* card = "memory-card.raw";
+#else
+    const char* card = NULL;
+#endif
     TraceOptions options = {.limit = 200000};
 #ifdef GAME_WINDOW
     u64 max_cycles = UINT64_MAX;
@@ -74,6 +81,7 @@ int main(int argc, char** argv)
         switch (c) {
         case 'i': iso = optarg; break;
         case 'm': map = optarg; break;
+        case 'k': card = optarg; break;
         case 't': trace = optarg; break;
         case 'u': options.unique = true; break;
         case 'l': options.limit = number(optarg); break;
@@ -108,6 +116,14 @@ int main(int argc, char** argv)
     boot_setup_os_globals(&m.cpu, &layout);
     m.cpu.msr = 0x2030u; /* FP and address translation on, as the IPL leaves them */
     if (iso && !disc_insert(&m, iso)) return EXIT_FAILURE;
+    if (card && !exi_insert_card(&m, card)) return EXIT_FAILURE;
+#ifdef GAME_WINDOW
+    const time_t now = time(NULL); /* the console keeps local time */
+    struct tm local = *localtime(&now);
+    local.tm_isdst = 0;
+    struct tm start = {.tm_year = 100, .tm_mday = 1};
+    exi_set_clock(&m, (u32)difftime(mktime(&local), mktime(&start)));
+#endif
     m.cpu.pc = GTEE01_ENTRY;
 #ifdef GAME_WINDOW
     if (!video_start(&m, argc, argv)) return fputs("could not open the window\n", stderr), EXIT_FAILURE;

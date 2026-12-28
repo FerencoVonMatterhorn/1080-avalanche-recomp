@@ -201,7 +201,11 @@ BUS_READ(read_exi)
 }
 BUS_WRITE(write_exi)
 {
-    dol_exi_mmio_write(&((Machine*)user)->exi, cpu, ea, size, value);
+    Machine* m = user;
+    const u32 channel = (ea - DOL_EXI_BASE) / DOL_EXI_CHANNEL_STRIDE;
+    const u32 old_status = m->exi.channels[channel].status;
+    dol_exi_mmio_write(&m->exi, cpu, ea, size, value);
+    exi_select(m, channel, old_status);
     return true;
 }
 BUS_READ(read_si)
@@ -401,7 +405,7 @@ bool machine_init(Machine* m)
 
     dol_mmio_bus_init(&m->bus);
     dol_interrupts_init(&m->interrupts);
-    dol_exi_init(&m->exi);
+    exi_init(m);
     dol_si_init(&m->si);
     dol_di_init(&m->di);
     dol_mi_init(&m->mi);
@@ -427,6 +431,7 @@ bool machine_init(Machine* m)
 void machine_free(Machine* m)
 {
     if (m->disc) fclose(m->disc);
+    exi_free(m);
     cpu_free(&m->cpu);
 }
 
@@ -459,6 +464,7 @@ void machine_advance(Machine* m)
         u32 block = 0;
         const bool playing = dol_audio_dma_poll(&m->audio, &block);
         audio_block(m, playing, block);
+        exi_update(m);
         m->devices_used = true;
     }
     if (!m->devices_used) return;
