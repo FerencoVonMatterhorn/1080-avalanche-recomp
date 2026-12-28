@@ -12,8 +12,9 @@ lacks is controller input.
 Built with a window, it also draws. Frames saved on Linux show the Nintendo and Dolby logos, the title cards and the
 intro movie in the right colors.
 
-It is too slow. On an i5-11500, 10 guest seconds without graphics take 7 real seconds. With Mesa's software renderer on
-the same processor the window runs at about 74% of real time. It has not been measured with a graphics card.
+On an i5-11500, 10 guest seconds without graphics take 3.7 real seconds, now that the OS idle loop is skipped (7 seconds
+before). With Mesa's software renderer on the same processor the window still falls short of real time. The Windows
+version shows the intro movie on a PC with a graphics card; its speed there has not been measured.
 
 | Guest time | What happens |
 | --- | --- |
@@ -97,7 +98,7 @@ cmake --build build/windows --parallel --target gtee01-headless
 
 For the version with a window, add the first two lines of options from the previous section and build `gtee01`. It
 needs `SDL3.dll`, `webgpu_dawn.dll`, `dxcompiler.dll` and `dxil.dll` beside it (CMake downloads them to
-`build/<name>/_deps`) and Microsoft's Visual C++ runtime. It builds, but has not been run on Windows yet.
+`build/<name>/_deps`) and Microsoft's Visual C++ runtime. It has shown the intro movie on a Windows PC.
 
 The program contains code translated from the game, so do not share it.
 

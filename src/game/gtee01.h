@@ -6,6 +6,10 @@
 #define GTEE01_TEXT_START 0x80003100u
 #define GTEE01_TEXT_END 0x8018B740u
 #define GTEE01_OS_REPORT 0x80136174u
+/* SelectThread waits here, interrupts on, while no thread can run: it reads
+ * the word at r13 + GTEE01_RUN_QUEUE_BITS until it is not zero. */
+#define GTEE01_IDLE_LOOP 0x8013A5D4u
+#define GTEE01_RUN_QUEUE_BITS (-22848)
 
 /* OSInit copies this stub to each exception vector and patches the li r3. */
 #define GTEE01_VECTOR_STUB 0x80133F04u

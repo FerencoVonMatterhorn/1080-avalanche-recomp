@@ -114,6 +114,7 @@ int main(int argc, char** argv)
             break;
         }
         machine_advance(&m);
+        machine_skip_idle(&m);
         machine_exceptions(&m);
         if (m.cycles >= max_cycles) machine_stop(&m, m.cpu.pc, "cycle limit reached");
         if (dispatches % 4096 == 0 && difftime(time(NULL), started) >= timeout)

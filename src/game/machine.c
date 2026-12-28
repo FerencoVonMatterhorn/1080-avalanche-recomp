@@ -524,6 +524,22 @@ static void take_interrupt(Machine* m, u32 vector)
     enter_vector(m, vector);
 }
 
+/* Only an interrupt ends the idle loop, so go straight to the next one. */
+void machine_skip_idle(Machine* m)
+{
+    CPUState* cpu = &m->cpu;
+    if (m->stopped || cpu->pc != GTEE01_IDLE_LOOP || !(cpu->msr & MSR_EE)) return;
+    if (mem_read32(cpu, cpu->gpr[13] + (u32)GTEE01_RUN_QUEUE_BITS)) return;
+    u64 next = m->next_retrace < m->next_audio_block ? m->next_retrace : m->next_audio_block;
+    if (!(m->spr[SPR_DEC] >> 31)) { /* the decrementer fires when it passes zero */
+        const u64 decrementer = (m->cycles / CYCLES_PER_TICK + m->spr[SPR_DEC] + 1) * CYCLES_PER_TICK;
+        if (decrementer < next) next = decrementer;
+    }
+    if (next <= m->cycles) return;
+    m->slice = (s64)(next - m->cycles);
+    machine_advance(m);
+}
+
 void machine_exceptions(Machine* m)
 {
     CPUState* cpu = &m->cpu;

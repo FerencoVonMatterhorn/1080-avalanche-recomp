@@ -8,7 +8,7 @@ Cover art © Nintendo, hosted by [GameTDB](https://www.gametdb.com/Wii/GTEE01).
 
 ## Where things stand
 
-The U.S. disc (`GTEE01`, revision 0) boots on Linux, with or without a window. It loads its first files, plays through its intro movie and reaches the front end, then returns to the movie, most likely because no controller is attached. The longest run so far covered 170 seconds of game time without a crash. [docs/startup.md](docs/startup.md) has the findings, the functions identified so far and the list of stubs.
+The U.S. disc (`GTEE01`, revision 0) boots on Linux and Windows. It loads its first files, plays through its intro movie and reaches the front end, then returns to the movie, most likely because no controller is attached. The longest run so far covered 170 seconds of game time without a crash. [docs/startup.md](docs/startup.md) has the findings, the functions identified so far and the list of stubs.
 
 [DolRecomp](https://github.com/ExpansionPak/DolRecomp) translates the game's code to C, and [GXRuntime](https://github.com/aharonahdoot/GXRuntime) supplies most of the hardware models around it. [Eternal Darkness Recomp](https://github.com/griches/EternalDarknessRecomp#how-it-works) is the reference for how a full project combines those tools.
 
@@ -17,7 +17,7 @@ The U.S. disc (`GTEE01`, revision 0) boots on Linux, with or without a window. I
 | Game startup | Runs from the entry point to the front end. |
 | SDK functions | About 100 functions have proposed names in a [symbol map](tools/gtee01.map). None has been checked against official symbols. |
 | Runtime | Disc reads, interrupts, timers and audio timing work well enough for startup. The pinned GXRuntime needs [a small loader patch](patches/gxruntime-read-be32.patch), and its upstream test suite has a separate compile failure involving its CPU headers. |
-| Graphics | Logos and the intro movie draw correctly in frames saved on Linux. The Windows version builds but has not been tried. |
+| Graphics | The logos and the intro movie draw on Windows, and in frames saved on Linux without a display. |
 | Audio | Timed, but silent. |
 | Input | No controller is attached. |
 

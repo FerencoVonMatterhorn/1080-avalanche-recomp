@@ -82,6 +82,7 @@ void machine_stop(Machine* m, u32 pc, const char* format, ...)
 /* Account for a finished dispatch and raise device events that became due. */
 void machine_advance(Machine* m);
 /* Handle a CPU exception or pending interrupt before the next dispatch. */
+void machine_skip_idle(Machine* m);
 void machine_exceptions(Machine* m);
 
 /* Log a stubbed or simplified behavior the first time it is used. */
