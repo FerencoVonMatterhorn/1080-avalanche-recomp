@@ -64,12 +64,12 @@ if(GAME_DOL)
 
     # GXRuntime's devices, built on DolRecomp's CPU runtime (see src/game/shim).
     set(game_runtime_sources
-        aram audio_dma boot cp di efb_access exi gap_report headless_backend
+        aram audio_dma ax_host boot cp di efb_access exi gap_report headless_backend
         interrupts loader mi mmio_bus pe platform si)
     list(TRANSFORM game_runtime_sources REPLACE "(.+)" "${GXRUNTIME_SOURCE_DIR}/src/\\1.c")
 
     add_library(gtee01-game OBJECT
-        src/game/disc.c src/game/dsp.c src/game/machine.c src/game/pad.c src/game/trace.c
+        src/game/audio.c src/game/disc.c src/game/dsp.c src/game/machine.c src/game/pad.c src/game/trace.c
         "${DOLRECOMP_SOURCE_DIR}/src/cpu/cpu.c" ${game_runtime_sources} ${game_chunks})
     target_include_directories(gtee01-game PUBLIC
         src src/game/shim "${DOLRECOMP_SOURCE_DIR}/src" "${GXRUNTIME_SOURCE_DIR}/include"
@@ -81,6 +81,12 @@ if(GAME_DOL)
     endif()
     # The chunks are huge; -O1 keeps the build short.
     target_compile_options(gtee01-game PUBLIC -O1 -fno-strict-aliasing)
+    if(CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64)$")
+        # PowerPC code uses fused multiply-add all the time. Without the
+        # processor's own instruction, fma() is slow, and inexact on Windows.
+        target_compile_options(gtee01-game PUBLIC -mavx2 -mfma)
+    endif()
+    set_source_files_properties("${DOLRECOMP_SOURCE_DIR}/src/cpu/cpu.c" PROPERTIES COMPILE_OPTIONS "-O3")
     set_source_files_properties(${game_chunks} PROPERTIES COMPILE_OPTIONS "-w")
 
     add_executable(gtee01-headless src/game/main.c)

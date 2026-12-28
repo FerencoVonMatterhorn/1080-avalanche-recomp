@@ -1,6 +1,6 @@
 # 1080° Avalanche Recomp
 
-This is an early experiment in recompiling *1080° Avalanche* for Linux. **The game boots and its menus work, but it is not playable yet.** There is no sound, and it runs too slowly.
+This is an early experiment in recompiling *1080° Avalanche* for Linux. **The game boots and gets into its first race, but much of it is untested and it cannot save yet.**
 
 <img src="https://art.gametdb.com/wii/cover/US/GTEE01.png" alt="North American 1080° Avalanche GameCube cover" width="180">
 
@@ -8,7 +8,7 @@ Cover art © Nintendo, hosted by [GameTDB](https://www.gametdb.com/Wii/GTEE01).
 
 ## Where things stand
 
-The U.S. disc (`GTEE01`, revision 0) boots on Linux and Windows. It plays its intro movie, reacts to the controller, and gets through the title screen and the main, character and board menus. [docs/startup.md](docs/startup.md) has the findings, the functions identified so far and the list of stubs.
+The U.S. disc (`GTEE01`, revision 0) boots on Linux and Windows. It plays its intro movie, reacts to the controller, and gets through the menus into a race. [docs/startup.md](docs/startup.md) has the findings, the functions identified so far and the list of stubs.
 
 [DolRecomp](https://github.com/ExpansionPak/DolRecomp) translates the game's code to C, and [GXRuntime](https://github.com/aharonahdoot/GXRuntime) supplies most of the hardware models around it. [Eternal Darkness Recomp](https://github.com/griches/EternalDarknessRecomp#how-it-works) is the reference for how a full project combines those tools.
 
@@ -17,13 +17,13 @@ The U.S. disc (`GTEE01`, revision 0) boots on Linux and Windows. It plays its in
 | Game startup | Runs from the entry point to the front end. |
 | SDK functions | About 100 functions have proposed names in a [symbol map](tools/gtee01.map). None has been checked against official symbols. |
 | Runtime | Disc reads, interrupts, timers and audio timing work well enough for startup. The pinned GXRuntime needs [a small loader patch](patches/gxruntime-read-be32.patch), and its upstream test suite has a separate compile failure involving its CPU headers. |
-| Graphics | The logos, the intro movie and the menus draw correctly in frames saved on Linux. The movie has also been seen on Windows. |
-| Audio | Timed, but silent. |
+| Graphics | The logos, the intro movie, the menus and the start of a race draw correctly in frames saved on Linux. The movie has also been seen on Windows. |
+| Audio | Movie sound, music and effects are played. Recordings look right, but nobody has listened to them yet. |
 | Input | Gamepad or keyboard. [docs/startup.md](docs/startup.md#with-a-window) lists the keys. |
 
 ### What comes next
 
-Races, speed, saving and sound.
+Saving, then playing through more of the game to find what breaks.
 
 ## Run the test yourself
 
@@ -64,7 +64,7 @@ dolrecomp --gamecube --map tools/smoke.map build/smoke.dol generated/smoke
 
 ## Run the game
 
-This needs your own copy of the U.S. disc, revision 0, as an ISO. [docs/startup.md](docs/startup.md#how-to-run-it) has the commands for the version with a window and for the headless runner, which prints a text trace.
+This needs your own copy of the U.S. disc, revision 0, as an ISO, and a processor with AVX2 (most since 2013). [docs/startup.md](docs/startup.md#how-to-run-it) has the commands for the version with a window and for the headless runner, which prints a text trace.
 
 Never commit the disc image, `main.dol` or the C code generated from it. Git ignores common disc image formats, `dump/`, the dependency checkouts and local build output.
 

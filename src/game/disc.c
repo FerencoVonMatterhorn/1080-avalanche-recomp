@@ -35,6 +35,70 @@ void disc_stream_update(Machine* m)
     }
 }
 
+/* As in Dolphin's StreamADPCM. */
+static s16 decode_sample(u32 nibble, u32 header, s32 history[2])
+{
+    static const s32 factors[4][2] = {{0, 0}, {0x3C, 0}, {0x73, -0x34}, {0x62, -0x37}};
+    const u32 filter = header >> 4;
+    s32 predicted = 0;
+    if (filter < 4) predicted = history[0] * factors[filter][0] + history[1] * factors[filter][1];
+    predicted = (predicted + 0x20) >> 6;
+    if (predicted < -0x200000) predicted = -0x200000;
+    if (predicted > 0x1FFFFF) predicted = 0x1FFFFF;
+    const s32 sample = ((s16)(nibble << 12) >> (header & 15)) * 64 + predicted;
+    history[1] = history[0];
+    history[0] = sample;
+    const s32 result = sample >> 6;
+    return (s16)(result < -32768 ? -32768 : result > 32767 ? 32767 : result);
+}
+
+static void decode_block(Machine* m, u32 start, u32 block)
+{
+    DiscStream* s = &m->stream;
+    if (!s->decoded || s->decoded_start != start || block < s->decoded_block ||
+        block - s->decoded_block > 64) { /* a new track, or the start of a repeat */
+        memset(s->history, 0, sizeof s->history);
+        s->decoded_start = start;
+        s->decoded_block = block - 1;
+        s->decoded = true;
+    }
+    while (s->decoded_block != block) {
+        u8 data[STREAM_BLOCK] = {0};
+        s->decoded_block++;
+        if (fseeko(m->disc, (off_t)start + (off_t)s->decoded_block * STREAM_BLOCK, SEEK_SET) != 0 ||
+            fread(data, 1, sizeof data, m->disc) != sizeof data)
+            memset(data, 0, sizeof data);
+        for (u32 i = 0; i < STREAM_SAMPLES; i++) {
+            const u8 pair = data[STREAM_BLOCK - STREAM_SAMPLES + i];
+            s->samples[i][0] = decode_sample(pair & 15, data[0], s->history[0]);
+            s->samples[i][1] = decode_sample(pair >> 4, data[1], s->history[1]);
+        }
+    }
+}
+
+bool disc_stream_read(Machine* m, s16 (*out)[2], u32 frames)
+{
+    DiscStream* s = &m->stream;
+    disc_stream_update(m);
+    if (!s->playing || !(m->audio.ai_regs[3] & 1)) return false;
+    if (!(m->audio.ai_regs[3] & 2)) machine_stub(m, "AI: a 32 kHz music track is played at 48 kHz");
+    const u64 position = s->position / ((u64)STREAM_BLOCK * CPU_HZ);
+    const u64 end = (u64)s->length / STREAM_BLOCK * STREAM_SAMPLES;
+    for (u32 i = 0; i < frames; i++) {
+        u64 sample = position + i;
+        u32 start = s->start;
+        if (sample >= end) { /* the track that follows */
+            sample -= end;
+            start = s->stop_at_end ? 0 : s->next_start;
+        }
+        memset(out[i], 0, sizeof out[i]);
+        if (!start) continue;
+        decode_block(m, start, (u32)(sample / STREAM_SAMPLES));
+        memcpy(out[i], s->samples[sample % STREAM_SAMPLES], sizeof out[i]);
+    }
+    return true;
+}
+
 static void stream_start(Machine* m, u32 start, u32 length)
 {
     DiscStream* s = &m->stream;
@@ -83,7 +147,6 @@ static DolDiCommandResult execute(void* user, DolDiCommand* command)
         *command->immediate_data = 0;
         return DOL_DI_COMMAND_COMPLETE;
     case 0xE1: /* streamed audio: 0 starts or queues a track, 1 cancels */
-        machine_stub(m, "DVD: streamed audio advances with time but is not decoded");
         disc_stream_update(m);
         switch (command->command[0] >> 16 & 0xFF) {
         case 0: stream_start(m, command->command[1] << 2, command->command[2]); break;

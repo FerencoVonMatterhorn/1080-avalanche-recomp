@@ -98,9 +98,15 @@ static void rumble(u32 channel, u32 command)
     last[channel] = command;
 }
 
+static void play(const s16* samples, u32 frames)
+{
+    dol_platform_audio_set_sample_rate(AUDIO_HZ); /* the game's own rate is already converted */
+    dol_platform_audio_push(samples, frames);
+}
+
 bool video_start(Machine* m, int argc, char** argv)
 {
-    static const MachineVideo video = {fifo_write, show_frame, retrace, read_pads, rumble};
+    static const MachineVideo video = {fifo_write, show_frame, retrace, read_pads, rumble, play};
     unsigned width = 1280, height = 960;
     const char* size = getenv("GAME_WINDOW_SIZE"); /* such as 640x480 */
     if (size && (sscanf(size, "%ux%u", &width, &height) != 2 || !width || !height)) {

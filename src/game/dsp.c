@@ -75,12 +75,20 @@ static void start_rom(Machine* m)
     send_mail(m, MAIL_ROM_READY, false);
 }
 
+static void run_mixer(Machine* m, u32 command_list)
+{
+    DolAxHost* mixer = &m->dsp.mixer;
+    const u32 unknown = mixer->stats.unknown_cmd_count;
+    dol_ax_host_process_command_list(mixer, &m->cpu, command_list);
+    if (mixer->stats.unknown_cmd_count != unknown)
+        machine_stub(m, "DSP: a sound command is unknown and the rest of its list is skipped");
+}
+
 static void receive_mail(Machine* m, u32 mail)
 {
     Dsp* dsp = &m->dsp;
     if (dsp->boot_command) {
         if (dsp->boot_command == MAIL_BOOT_START) {
-            machine_stub(m, "DSP: tasks are acknowledged but not executed; audio is silent");
             dsp->task_running = true;
             send_mail(m, MAIL_TASK_STARTED, true);
         }
@@ -89,6 +97,7 @@ static void receive_mail(Machine* m, u32 mail)
         dsp->boot_command = mail;
     } else if (dsp->command_list) {
         dsp->command_list = false;
+        run_mixer(m, mail);
         send_mail(m, MAIL_TASK_REQUEST, true);
     } else if (dsp->task_running && (mail & 0xFFFF0000u) == MAIL_COMMAND_LIST) {
         dsp->command_list = true;

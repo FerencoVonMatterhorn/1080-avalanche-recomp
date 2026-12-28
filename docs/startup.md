@@ -34,6 +34,22 @@ compared with each other. Traces from before the graphics FIFO registers existed
 function at `0x801542C8` now reads the real FIFO write pointer instead of 0, which shifts everything after it by
 16 cycles. Each function is still entered the same number of times.
 
+## Race, speed and sound
+
+Presses that lead to the first race of the novice challenge:
+
+`--press "8:START 12:START 16:A 18:A 20:A 23:A 26:A 29:A 32:A 35:A 38:A 41:A 44:A 47:A 50:SUP/60"`
+
+The race draws correctly in the frames looked at (up to 10 seconds into it, on Linux with software rendering). Nobody
+has finished a race yet.
+
+`src/game/fast_cpu.h` replaces the most used CPU helpers with inline versions. After 55.6 guest seconds of that run the
+guest's RAM is identical with and without them. Without graphics the run takes 36 seconds on the server, so the CPU side
+is faster than real time there. The program needs a processor with AVX2 and FMA (Intel since 2013, AMD since 2015).
+
+`--record FILE.wav` writes the sound to a file (game audio, so keep it out of the repo). In a recording of that run the
+movie, the menus and the race all have sound. It has only been measured, not listened to.
+
 ## How to run it
 
 The runner is an optional target. It needs `main.dol` and a plain ISO; neither belongs in the repo, and Git ignores
@@ -260,7 +276,7 @@ usual ones for that behaviour. None was checked against an official symbol file.
 | `0x801352F8` | System call and interrupt vectors | Vectors run as host code |
 | `0x00138208` | Code running with translation off | Address mapped back to `0x80000000` |
 | `0x80158B14` | Graphics FIFO | Data accepted; drawn when there is a window |
-| `0x80129B90` | Reply from the DSP audio program | Task mails answered |
+| `0x80129B90` | Reply from the DSP audio program | Task mails answered, command lists mixed |
 | `0x80141688` | File table that the apploader leaves in RAM | Loaded from the disc image |
 | `0x80141030` | Drive info command `0x12` | Reports zeros |
 | `0x80097DE4` | Draw-sync token | Tokens and draw-done answered |
@@ -275,8 +291,9 @@ The runner prints the ones marked * when they are used.
 - * Drive info is all zero.
 - * Without a window, graphics FIFO data is dropped. Only draw-done and draw-sync are answered.
 - The GPU finishes each command at once, so the FIFO's pointers never move and its breakpoints never fire.
-- * DSP tasks are acknowledged but not run.
-- * Streamed audio setup is ignored, and streamed audio is timed but not decoded.
+- The DSP's program is not run. The game uses Nintendo's AX mixer, and GXRuntime's model of it handles the command
+  lists. Its resampling is linear, where the real one has a better filter.
+- * Streamed audio setup is ignored. The music itself is decoded.
 - Disc, EXI, SI and ARAM transfers finish at once.
 - No EXI device is attached: the clock, SRAM and memory cards read as empty.
 - Controllers are polled once per field, not as often as the game asks.
@@ -286,5 +303,4 @@ The runner prints the ones marked * when they are used.
 
 ## Next step
 
-Find out what the game needs for a race, then add a memory card and sound. The game is also too slow: menus take about
-as long to compute as they last, before any drawing.
+Add a memory card, then play through more of the game.

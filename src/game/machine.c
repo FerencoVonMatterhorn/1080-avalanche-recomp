@@ -66,6 +66,9 @@ static u8* direct_memory(Machine* m, u32 ea, u8 size)
     return NULL;
 }
 
+#define WRITE_GATHER_PIPE 0xCC008000u
+static void write_fifo(Machine* m, u64 value, u8 size);
+
 static u64 external_read(CPUState* cpu, u32 ea, u8 size)
 {
     Machine* m = cpu->external_user_data;
@@ -74,8 +77,10 @@ static u64 external_read(CPUState* cpu, u32 ea, u8 size)
     const u8* memory = direct_memory(m, ea, size);
     if (memory) {
         for (u8 i = 0; i < size; ++i) value = value << 8 | memory[i];
-    } else if (!dol_mmio_bus_read(&m->bus, cpu, ea, size, &value)) {
-        machine_stop(m, cpu->pc, "unhandled read%u at 0x%08" PRIX32, size * 8u, ea);
+    } else {
+        m->devices_used = true;
+        if (!dol_mmio_bus_read(&m->bus, cpu, ea, size, &value))
+            machine_stop(m, cpu->pc, "unhandled read%u at 0x%08" PRIX32, size * 8u, ea);
     }
     return value;
 }
@@ -84,12 +89,18 @@ static void external_write(CPUState* cpu, u32 ea, u64 value, u8 size)
 {
     Machine* m = cpu->external_user_data;
     if (m->stopped) return;
+    if (ea - WRITE_GATHER_PIPE < 0x20u) { /* by far the most common */
+        write_fifo(m, value, size);
+        return;
+    }
     u8* memory = direct_memory(m, ea, size);
     if (memory) {
         for (u8 i = 0; i < size; ++i) memory[i] = (u8)(value >> 8 * (size - 1 - i));
-    } else if (!dol_mmio_bus_write(&m->bus, cpu, ea, size, value)) {
-        machine_stop(m, cpu->pc, "unhandled write%u at 0x%08" PRIX32 " = 0x%" PRIX64,
-                     size * 8u, ea, value);
+    } else {
+        m->devices_used = true;
+        if (!dol_mmio_bus_write(&m->bus, cpu, ea, size, value))
+            machine_stop(m, cpu->pc, "unhandled write%u at 0x%08" PRIX32 " = 0x%" PRIX64,
+                         size * 8u, ea, value);
     }
 }
 
@@ -321,14 +332,11 @@ static void gather_to_ram(Machine* m, u64 value, u8 size)
  * there is no video, before the CPU continues. So the pixel engine commands that
  * the CPU waits for are answered at once. The SDK writes them as the byte 0x61
  * followed by one word, which is what this looks for. */
-BUS_WRITE(write_fifo)
+static void write_fifo(Machine* m, u64 value, u8 size)
 {
-    Machine* m = user;
-    (void)cpu;
-    (void)ea;
     if (m->gather.base != (m->cp.fifo_base & PI_FIFO_ADDRESS)) {
         gather_to_ram(m, value, size);
-        return true;
+        return;
     }
     if (m->video) {
         /* A line left unfinished when the FIFO changed ends up here. */
@@ -353,7 +361,6 @@ BUS_WRITE(write_fifo)
         }
     }
     m->fifo_bp_command = size == 1 && value == 0x61;
-    return true;
 }
 
 /* GXRuntime models only the finish half of the PE interrupt register. */
@@ -414,7 +421,6 @@ bool machine_init(Machine* m)
            dol_mmio_bus_register(&m->bus, DOL_SI_BASE, DOL_SI_REGISTER_BYTES, read_si, write_si, m) &&
            dol_mmio_bus_register(&m->bus, DOL_EXI_BASE, DOL_EXI_REGISTER_BYTES, read_exi, write_exi, m) &&
            dol_mmio_bus_register(&m->bus, 0xCC006C00u, DOL_AUDIO_DMA_AI_REG_BYTES, read_ai, write_ai, m) &&
-           dol_mmio_bus_register(&m->bus, 0xCC008000u, 0x20, NULL, write_fifo, m) &&
            dsp_init(m);
 }
 
@@ -443,15 +449,20 @@ void machine_advance(Machine* m)
         dol_interrupts_assert_vi_retrace(&m->interrupts);
         if (m->video) m->video->retrace(m);
         pad_poll(m);
+        m->devices_used = true;
     }
     if (m->frame_ready && m->video) m->video->show_frame(m);
     m->frame_ready = false;
-    /* The AI consumes one 32-byte block per 8 stereo samples. The samples are
-     * dropped, but the game waits for the DMA to finish its buffers. */
+    /* The AI consumes one 32-byte block per 8 stereo samples. */
     while (m->cycles >= m->next_audio_block) {
         m->next_audio_block += CPU_HZ / m->audio.chunks_per_second;
-        dol_audio_dma_poll(&m->audio, NULL);
+        u32 block = 0;
+        const bool playing = dol_audio_dma_poll(&m->audio, &block);
+        audio_block(m, playing, block);
+        m->devices_used = true;
     }
+    if (!m->devices_used) return;
+    m->devices_used = false;
     dol_interrupts_set_source(&m->interrupts, DOL_PI_CAUSE_EXI, dol_exi_interrupt_pending(&m->exi));
     dol_interrupts_set_source(&m->interrupts, DOL_PI_CAUSE_SI, dol_si_interrupt_pending(&m->si));
     dol_interrupts_set_source(&m->interrupts, DOL_PI_CAUSE_DI, dol_di_interrupt_pending(&m->di));

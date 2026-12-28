@@ -14,3 +14,5 @@ __pycache__/
 *.[wW][iI][aA]
 *.[tT][gG][cC]
 *.7[zZ]
+*.[wW][aA][vV]
+*.raw

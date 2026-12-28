@@ -4,6 +4,7 @@
 #include <stdio.h>
 
 #include "core/cpu.h"
+#include "game/audio.h"
 #include "game/dsp.h"
 #include "game/disc.h"
 #include "game/pad.h"
@@ -32,6 +33,7 @@ typedef struct MachineVideo {
     void (*retrace)(struct Machine* m);      /* once per field */
     void (*read_pads)(DolPadState pads[4]);
     void (*rumble)(u32 channel, u32 command); /* 0 stop, 1 rumble, 2 brake */
+    void (*play)(const s16* samples, u32 frames); /* 48 kHz stereo */
 } MachineVideo;
 
 /* The CPU's write-gather pipe and the FIFO it fills. */
@@ -53,6 +55,7 @@ typedef struct Machine {
     DolPe pe;
     DolCp cp;
     DolAudioDma audio;
+    Audio sound;
     Dsp dsp;
     bool fifo_bp_command; /* the last FIFO write started a BP command */
     u16 pe_enables;
@@ -69,6 +72,7 @@ typedef struct Machine {
     u64 next_audio_block;
     DiscStream stream;
     bool decrementer_pending;
+    bool devices_used; /* an interrupt line may have changed */
 
     bool stopped;
     u32 stop_pc;
