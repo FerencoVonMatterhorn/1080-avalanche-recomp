@@ -4,6 +4,7 @@
 #include <stdio.h>
 
 #include "core/cpu.h"
+#include "game/dsp.h"
 #include "gxruntime/audio_dma.h"
 #include "gxruntime/cp.h"
 #include "gxruntime/di.h"
@@ -32,6 +33,7 @@ typedef struct Machine {
     DolPe pe;
     DolCp cp;
     DolAudioDma audio;
+    Dsp dsp;
     u32 spr[1024];
     u8 locked_cache[LOCKED_CACHE_SIZE];
     FILE* disc;

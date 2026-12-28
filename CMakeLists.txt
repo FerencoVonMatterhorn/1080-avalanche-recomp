@@ -68,7 +68,7 @@ if(GAME_DOL)
     list(TRANSFORM game_runtime_sources REPLACE "(.+)" "${GXRUNTIME_SOURCE_DIR}/src/\\1.c")
 
     add_executable(gtee01-headless
-        src/game/main.c src/game/machine.c src/game/trace.c
+        src/game/main.c src/game/dsp.c src/game/machine.c src/game/trace.c
         "${DOLRECOMP_SOURCE_DIR}/src/cpu/cpu.c" ${game_runtime_sources} ${game_chunks})
     target_include_directories(gtee01-headless PRIVATE
         src src/game/shim "${DOLRECOMP_SOURCE_DIR}/src" "${GXRUNTIME_SOURCE_DIR}/include"
