@@ -258,6 +258,23 @@ BUS_WRITE(write_ai)
     return true;
 }
 
+/* Graphics are out of scope: FIFO data is dropped. The one command that needs an
+ * answer is GXSetDrawDone, BP register 0x45 = 2, or GXDrawDone waits forever. */
+BUS_WRITE(write_fifo)
+{
+    Machine* m = user;
+    (void)cpu;
+    (void)ea;
+    machine_stub(m, "GX: FIFO data is discarded; only draw-done is answered");
+    m->fifo_bytes += size;
+    for (int shift = (size - 1) * 8; shift >= 0; shift -= 8) {
+        m->fifo_tail = m->fifo_tail << 8 | (value >> shift & 0xFF);
+        if ((m->fifo_tail & 0xFFFFFFFFFFull) == 0x6145000002ull)
+            dol_interrupts_commit_pe_finish(&m->interrupts);
+    }
+    return true;
+}
+
 bool machine_init(Machine* m)
 {
     if (!cpu_init(&m->cpu)) return false;
@@ -292,6 +309,7 @@ bool machine_init(Machine* m)
            dol_mmio_bus_register(&m->bus, DOL_SI_BASE, DOL_SI_REGISTER_BYTES, read_si, write_si, m) &&
            dol_mmio_bus_register(&m->bus, DOL_EXI_BASE, DOL_EXI_REGISTER_BYTES, read_exi, write_exi, m) &&
            dol_mmio_bus_register(&m->bus, 0xCC006C00u, DOL_AUDIO_DMA_AI_REG_BYTES, read_ai, write_ai, m) &&
+           dol_mmio_bus_register(&m->bus, 0xCC008000u, 0x20, NULL, write_fifo, m) &&
            dsp_init(m);
 }
 

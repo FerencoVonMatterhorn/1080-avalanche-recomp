@@ -34,6 +34,8 @@ typedef struct Machine {
     DolCp cp;
     DolAudioDma audio;
     Dsp dsp;
+    u64 fifo_tail; /* last eight bytes sent to the graphics FIFO */
+    u64 fifo_bytes;
     u32 spr[1024];
     u8 locked_cache[LOCKED_CACHE_SIZE];
     FILE* disc;
