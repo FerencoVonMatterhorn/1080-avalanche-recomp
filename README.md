@@ -8,7 +8,7 @@ Cover art © Nintendo, hosted by [GameTDB](https://www.gametdb.com/Wii/GTEE01).
 
 ## Where things stand
 
-The U.S. disc (`GTEE01`, revision 0) boots on Linux and Windows. It plays its intro movie, reacts to the controller, and gets through the menus into a race. [docs/startup.md](docs/startup.md) has the findings, the functions identified so far and the list of stubs.
+The U.S. disc (`GTEE01`, revision 0) boots on Linux and Windows. It plays its intro movie with sound, creates and loads a save, and gets through the menus into a race. [docs/startup.md](docs/startup.md) has the findings, the functions identified so far and the list of stubs.
 
 [DolRecomp](https://github.com/ExpansionPak/DolRecomp) translates the game's code to C, and [GXRuntime](https://github.com/aharonahdoot/GXRuntime) supplies most of the hardware models around it. [Eternal Darkness Recomp](https://github.com/griches/EternalDarknessRecomp#how-it-works) is the reference for how a full project combines those tools.
 

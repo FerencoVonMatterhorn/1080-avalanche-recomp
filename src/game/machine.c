@@ -276,14 +276,14 @@ BUS_WRITE(write_cp)
 BUS_READ(read_ai)
 {
     (void)cpu;
-    dol_audio_dma_ai_mmio_read(&((Machine*)user)->audio, ea - 0xCC006C00u, size, value);
+    audio_register_read(user, ea - 0xCC006C00u, size, value);
     return true;
 }
 BUS_WRITE(write_ai)
 {
     (void)cpu;
     disc_stream_update(user);
-    dol_audio_dma_ai_mmio_write(&((Machine*)user)->audio, ea - 0xCC006C00u, size, value);
+    audio_register_write(user, ea - 0xCC006C00u, size, value);
     return true;
 }
 
@@ -484,6 +484,7 @@ void machine_advance(Machine* m)
     dol_interrupts_set_source(&m->interrupts, DOL_PI_CAUSE_EXI, dol_exi_interrupt_pending(&m->exi));
     dol_interrupts_set_source(&m->interrupts, DOL_PI_CAUSE_SI, dol_si_interrupt_pending(&m->si));
     dol_interrupts_set_source(&m->interrupts, DOL_PI_CAUSE_DI, dol_di_interrupt_pending(&m->di));
+    dol_interrupts_set_source(&m->interrupts, DOL_PI_CAUSE_AI, audio_interrupt_pending(m));
     dol_interrupts_set_source(&m->interrupts, DOL_PI_CAUSE_DSP, dsp_interrupt_pending(m));
 }
 

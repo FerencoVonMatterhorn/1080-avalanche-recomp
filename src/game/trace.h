@@ -15,6 +15,11 @@ typedef struct TraceOptions {
 void game_trace_entry(CPUState* cpu, u32 address);
 #define GAME_TRACE_ENTRY(cpu, address) game_trace_entry((cpu), (address))
 
+#ifdef RECOMP_GENERATED_H /* the game's code includes this header after its own */
+static f64 (*const game_f32_from_bits)(u32) = dolrecomp_f32_from_bits;
+#define dolrecomp_f32_from_bits(bits) fast_f32_from_bits((bits), game_f32_from_bits)
+#endif
+
 bool trace_load_map(const char* path);
 void trace_start(TraceOptions options);
 const char* trace_name(u32 address); /* "" when unknown */

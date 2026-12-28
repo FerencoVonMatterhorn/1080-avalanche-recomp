@@ -4,18 +4,16 @@ Findings for `GTEE01` revision 0. Everything here was run on Linux x86_64 unless
 
 ## Result
 
-The game boots, loads its first files, plays its intro movie, enters its front end and, with no controller attached,
-goes back to the movie. In the longest run (170 guest seconds, 82,620,000,123 cycles, stopped by the cycle limit) there
-was no crash, unhandled hardware access or unknown disc command. **No missing service stops it now.** The next thing it
-lacked was controller input, which works now: with Start and A pressed it goes through the title screen, the memory
-card question, the main menu and the challenge, character and board menus.
+The game boots, plays its intro movie, creates and loads a save, and goes through its menus into a race, with pictures
+and sound. Left alone, its front end goes back to the movie. **No missing service stops it now.**
 
 Built with a window, it also draws. Frames saved on Linux show the Nintendo and Dolby logos, the title cards and the
 intro movie in the right colors.
 
-On an i5-11500, 10 guest seconds without graphics take 3.7 real seconds, now that the OS idle loop is skipped (7 seconds
-before). With Mesa's software renderer on the same processor the window still falls short of real time. The Windows
-version shows the intro movie on a PC with a graphics card; its speed there has not been measured.
+With Mesa's software renderer the window falls short of real time. The Windows version shows the intro movie on a PC with
+a graphics card; its speed there has not been measured.
+
+What it does when nobody presses a button (170 guest seconds):
 
 | Guest time | What happens |
 | --- | --- |
@@ -43,9 +41,10 @@ Presses that lead to the first race of the novice challenge:
 The race draws correctly in the frames looked at (up to 10 seconds into it, on Linux with software rendering). Nobody
 has finished a race yet.
 
-`src/game/fast_cpu.h` replaces the most used CPU helpers with inline versions. After 55.6 guest seconds of that run the
-guest's RAM is identical with and without them. Without graphics the run takes 36 seconds on the server, so the CPU side
-is faster than real time there. The program needs a processor with AVX2 and FMA (Intel since 2013, AMD since 2015).
+`src/game/fast_cpu.h` replaces the most used CPU helpers with inline versions. The test `fast-cpu` compares them with
+DolRecomp's functions on random and special values, and after 55.6 guest seconds of that run the guest's RAM is
+identical with and without them. Without graphics the run takes 27 seconds on the server (Core i5-11500), about twice as
+fast as real time. The program needs a processor with AVX2 and FMA (Intel since 2013, AMD since 2015).
 
 `--record FILE.wav` writes the sound to a file (game audio, so keep it out of the repo). In a recording of that run the
 movie, the menus and the race all have sound. It has only been measured, not listened to.
@@ -309,8 +308,7 @@ The runner prints the ones marked * when they are used.
 - Disc, EXI, SI and ARAM transfers finish at once.
 - The boot ROM behind EXI, which holds fonts, reads as zero. SRAM settings are not kept between runs. Slot B is empty.
 - Controllers are polled once per field, not as often as the game asks.
-- The AI sample counter (`0xCC006C08`) and the video beam position do not advance. The code at `0x80149308` would wait
-  forever on that counter; it has not been reached.
+- The video beam position does not advance.
 - The apploader is not run. Its results (file table, BI2 and arena end) are rebuilt from the disc.
 
 ## Next step

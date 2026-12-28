@@ -6,6 +6,54 @@
 
 enum { DMA_FRAMES = 8 };
 
+enum { AI_CONTROL = 0x00, AI_COUNTER = 0x08, AI_TRIGGER = 0x0C };
+enum {
+    AI_PLAY = 0x01, AI_48KHZ = 0x02, AI_INT_MASK = 0x04, AI_INT = 0x08,
+    AI_INT_HOLD = 0x10, AI_COUNTER_RESET = 0x20,
+};
+
+/* The counter runs while the stream input plays, even without a track. */
+static void update_counter(Machine* m)
+{
+    Audio* a = &m->sound;
+    u8* control = m->audio.ai_regs + AI_CONTROL + 3;
+    const u64 now = machine_now(m);
+    const u64 cycles = now - a->counted;
+    a->counted = now;
+    if (!(*control & AI_PLAY)) return;
+    const u32 before = (u32)(a->counter / CPU_HZ);
+    a->counter += cycles * (*control & AI_48KHZ ? 48000 : 32000);
+    const u32 passed = (u32)(a->counter / CPU_HZ) - before;
+    const u32 distance = read_be32(m->audio.ai_regs + AI_TRIGGER) - before;
+    if (distance && distance <= passed && !(*control & AI_INT_HOLD)) *control |= AI_INT;
+}
+
+void audio_register_read(Machine* m, u32 offset, u8 size, u64* value)
+{
+    update_counter(m);
+    if (offset == AI_COUNTER && size == 4) *value = (u32)(m->sound.counter / CPU_HZ);
+    else dol_audio_dma_ai_mmio_read(&m->audio, offset, size, value);
+}
+
+void audio_register_write(Machine* m, u32 offset, u8 size, u64 value)
+{
+    update_counter(m);
+    if (offset == AI_CONTROL && size == 4) {
+        if (value & AI_COUNTER_RESET) m->sound.counter = 0;
+        const u32 interrupt = m->audio.ai_regs[AI_CONTROL + 3] & AI_INT & ~(u32)value; /* cleared by writing 1 */
+        value = (value & ~(u64)(AI_COUNTER_RESET | AI_INT)) | interrupt;
+    } else if (offset == AI_COUNTER) {
+        return;
+    }
+    dol_audio_dma_ai_mmio_write(&m->audio, offset, size, value);
+}
+
+bool audio_interrupt_pending(const Machine* m)
+{
+    const u8 control = m->audio.ai_regs[AI_CONTROL + 3];
+    return (control & AI_INT) && (control & AI_INT_MASK);
+}
+
 static s16 clamp(s32 value)
 {
     return (s16)(value < -32768 ? -32768 : value > 32767 ? 32767 : value);
@@ -30,6 +78,7 @@ static void flush(Machine* m)
 void audio_block(Machine* m, bool playing, u32 address)
 {
     Audio* a = &m->sound;
+    update_counter(m);
     s16 in[DMA_FRAMES + 1][2] = {{a->last[0], a->last[1]}};
     address &= 0x03FFFFE0u;
     if (playing && address <= m->cpu.ram_size - 32) {

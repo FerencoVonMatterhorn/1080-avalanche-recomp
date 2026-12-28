@@ -9,6 +9,7 @@ This project is licensed under GPL-3.0-or-later ([LICENSE](LICENSE)). It contain
 | [DolRecomp](https://github.com/ExpansionPak/DolRecomp) | GPL-3.0-or-later | Translates the game's PowerPC code to C; its CPU runtime |
 | [GXRuntime](https://github.com/aharonahdoot/GXRuntime) | GPL-3.0-or-later | Hardware models and the renderer |
 | [Eternal Darkness Recomp](https://github.com/griches/EternalDarknessRecomp) | GPL-3.0-or-later | `patches/gxruntime-window/0001-eternal-darkness.patch` is its GXRuntime patch, unchanged, from commit 6d66893 |
+| [Dolphin](https://github.com/dolphin-emu/dolphin) | GPL-2.0-or-later | The decoder for streamed music in `src/game/disc.c` follows its StreamADPCM, by way of Eternal Darkness Recomp |
 | [Aurora](https://github.com/encounter/aurora) | MIT | Window, input and drawing layer inside GXRuntime |
 
 ## Downloaded when building the window

@@ -41,12 +41,28 @@ target_link_libraries(gx-headless PRIVATE GXRuntime::runtime)
 enable_testing()
 add_test(NAME gx-headless-smoke COMMAND gx-headless)
 
+set(DOLRECOMP_SOURCE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/deps/DolRecomp"
+    CACHE PATH "DolRecomp checkout directory")
+if(CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64)$")
+    # PowerPC code uses fused multiply-add all the time. Without the
+    # processor's own instruction, fma() is slow, and inexact on Windows.
+    set(game_cpu_options -mavx2 -mfma)
+endif()
+
+# The inline CPU helpers must give the same results as DolRecomp's functions.
+add_executable(fast-cpu-test tests/fast_cpu_test.c "${DOLRECOMP_SOURCE_DIR}/src/cpu/cpu.c")
+target_include_directories(fast-cpu-test PRIVATE src "${DOLRECOMP_SOURCE_DIR}/src")
+target_compile_options(fast-cpu-test PRIVATE -O1 -fno-strict-aliasing ${game_cpu_options})
+set_target_properties(fast-cpu-test PROPERTIES C_EXTENSIONS ON)
+if(NOT WIN32)
+    target_link_libraries(fast-cpu-test PRIVATE m)
+endif()
+add_test(NAME fast-cpu COMMAND fast-cpu-test)
+
 # The game runner is optional: it needs your own main.dol, which must match
 # GTEE01 revision 0. Everything generated from it stays in the build directory.
 set(GAME_DOL "" CACHE FILEPATH "main.dol from GTEE01 revision 0")
 if(GAME_DOL)
-    set(DOLRECOMP_SOURCE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/deps/DolRecomp"
-        CACHE PATH "DolRecomp checkout directory")
     set(game_dir "${CMAKE_CURRENT_BINARY_DIR}/game")
     file(MAKE_DIRECTORY "${game_dir}")
     set(trace_script "${CMAKE_CURRENT_SOURCE_DIR}/tools/trace_entries.py")
@@ -81,11 +97,7 @@ if(GAME_DOL)
     endif()
     # The chunks are huge; -O1 keeps the build short.
     target_compile_options(gtee01-game PUBLIC -O1 -fno-strict-aliasing)
-    if(CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64)$")
-        # PowerPC code uses fused multiply-add all the time. Without the
-        # processor's own instruction, fma() is slow, and inexact on Windows.
-        target_compile_options(gtee01-game PUBLIC -mavx2 -mfma)
-    endif()
+    target_compile_options(gtee01-game PUBLIC ${game_cpu_options})
     set_source_files_properties("${DOLRECOMP_SOURCE_DIR}/src/cpu/cpu.c" PROPERTIES COMPILE_OPTIONS "-O3")
     set_source_files_properties(${game_chunks} PROPERTIES COMPILE_OPTIONS "-w")
 

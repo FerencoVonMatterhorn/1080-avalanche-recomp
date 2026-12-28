@@ -111,6 +111,160 @@ FAST bool fast_psq_store(CPUState* cpu, u8 s, u32 ea, bool w, u8 gqr, bool index
     return ppc_psq_store(cpu, s, ea, w, gqr, indexed, cia);
 }
 
+/* trace.h puts this in place of dolrecomp_f32_from_bits, which it is given. */
+FAST f64 fast_f32_from_bits(u32 bits, f64 (*other)(u32))
+{
+    if (!fast_float_is_normal(bits)) return other(bits);
+    f32 value;
+    memcpy(&value, &bits, 4);
+    return value;
+}
+
+/* Arithmetic. The fast paths take results that are ordinary numbers. */
+enum {
+    FAST_FPSCR_INEXACT_SEEN = 0x02000000, /* XX */
+    FAST_FPSCR_ROUNDED = 0x00060000,      /* FR and FI */
+    FAST_FPSCR_FR = 0x00040000,
+    FAST_FPSCR_FI = 0x00020000,
+    FAST_FPSCR_CLASS = 0x0001F000,
+};
+
+FAST u64 fast_f64_bits(f64 value)
+{
+    u64 bits;
+    memcpy(&bits, &value, 8);
+    return bits;
+}
+
+/* Rounds to a normal single without NaN, infinity, zero or denormals. */
+FAST bool fast_round(f64 exact, f32* rounded)
+{
+    *rounded = (f32)exact;
+    return fabs(exact) >= 0x1p-126 && fabsf(*rounded) <= 0x1.fffffep127f;
+}
+
+FAST u32 fast_class(f32 value) { return value < 0 ? 0x8000u : 0x4000u; }
+
+/* What multiplications do to their second factor. */
+FAST bool fast_25_bit(f64 value, f64* rounded)
+{
+    u64 bits = fast_f64_bits(value);
+    if (!(bits & 0x7FF0000000000000ull)) return false;
+    bits = (bits & 0xFFFFFFFFF8000000ull) + (bits & 0x8000000u);
+    memcpy(rounded, &bits, 8);
+    return true;
+}
+
+FAST bool fast_single(CPUState* cpu, u8 d, f64 exact)
+{
+    f32 rounded;
+    if (!fast_round(exact, &rounded)) return false;
+    u32 fpscr = (cpu->fpscr & ~(u32)(FAST_FPSCR_CLASS | FAST_FPSCR_ROUNDED)) | fast_class(rounded);
+    if ((f64)rounded != exact) {
+        if (!(fpscr & FAST_FPSCR_INEXACT_SEEN)) return false;
+        fpscr |= FAST_FPSCR_FI;
+        if (fabs((f64)rounded) > fabs(exact)) fpscr |= FAST_FPSCR_FR;
+    }
+    cpu->fpscr = fpscr;
+    cpu->fpr[d] = cpu->ps1[d] = rounded;
+    return true;
+}
+
+FAST void fast_fadds(CPUState* cpu, u8 d, u8 a, u8 b)
+{
+    if (!fast_single(cpu, d, cpu->fpr[a] + cpu->fpr[b])) ppc_fadds(cpu, d, a, b);
+}
+FAST void fast_fsubs(CPUState* cpu, u8 d, u8 a, u8 b)
+{
+    if (!fast_single(cpu, d, cpu->fpr[a] - cpu->fpr[b])) ppc_fsubs(cpu, d, a, b);
+}
+FAST void fast_fmuls(CPUState* cpu, u8 d, u8 a, u8 c)
+{
+    f64 factor;
+    if (!fast_25_bit(cpu->fpr[c], &factor) || !fast_single(cpu, d, cpu->fpr[a] * factor))
+        ppc_fmuls(cpu, d, a, c);
+}
+
+FAST void fast_fcmp(CPUState* cpu, u8 crfd, f64 a, f64 b, bool ordered)
+{
+    if (__builtin_isunordered(a, b)) {
+        ppc_fcmp(cpu, crfd, a, b, ordered);
+        return;
+    }
+    const u32 result = a < b ? 8 : a > b ? 4 : 2, shift = 4 * (7 - crfd);
+    cpu->fpscr = (cpu->fpscr & ~0xF000u) | result << 12;
+    cpu->cr = (cpu->cr & ~(0xFu << shift)) | result << shift;
+}
+
+/* a * c + addend as a single, before the last rounding. Results halfway between
+ * two singles need DolRecomp's correction. */
+FAST bool fast_multiply_add(f64 a, f64 c, f64 addend, f64* result)
+{
+    f64 factor;
+    if (!fast_25_bit(c, &factor)) return false;
+    *result = __builtin_fma(a, factor, addend);
+    return (fast_f64_bits(*result) & 0x1FFFFFFFu) != 0x10000000u;
+}
+
+FAST bool fast_fma(CPUState* cpu, f64 a, f64 c, f64 b, bool single, bool subtract, bool negative,
+                   f64* output)
+{
+    f64 exact;
+    f32 rounded;
+    if (!single || !fast_multiply_add(a, c, subtract ? -b : b, &exact) || !fast_round(exact, &rounded))
+        return ppc_fma(cpu, a, c, b, single, subtract, negative, output);
+    if (negative) rounded = -rounded;
+    cpu->fpscr = (cpu->fpscr & ~(u32)FAST_FPSCR_CLASS) | fast_class(rounded);
+    *output = rounded;
+    return true;
+}
+
+FAST bool fast_pair(CPUState* cpu, u8 d, f64 exact0, f64 exact1, bool negative)
+{
+    f32 rounded0, rounded1;
+    if (!fast_round(exact0, &rounded0) || !fast_round(exact1, &rounded1)) return false;
+    cpu->fpr[d] = negative ? -rounded0 : rounded0;
+    cpu->ps1[d] = negative ? -rounded1 : rounded1;
+    cpu->fpscr = (cpu->fpscr & ~(u32)FAST_FPSCR_CLASS) | fast_class(negative ? -rounded0 : rounded0);
+    return true;
+}
+
+FAST void fast_ps_add(CPUState* cpu, u8 d, u8 a, u8 b)
+{
+    if (!fast_pair(cpu, d, cpu->fpr[a] + cpu->fpr[b], cpu->ps1[a] + cpu->ps1[b], false))
+        ppc_ps_add_op(cpu, d, a, b);
+}
+FAST void fast_ps_sub(CPUState* cpu, u8 d, u8 a, u8 b)
+{
+    if (!fast_pair(cpu, d, cpu->fpr[a] - cpu->fpr[b], cpu->ps1[a] - cpu->ps1[b], false))
+        ppc_ps_sub_op(cpu, d, a, b);
+}
+FAST void fast_ps_mul(CPUState* cpu, u8 d, u8 a, u8 c)
+{
+    f64 factor0, factor1;
+    if (!fast_25_bit(cpu->fpr[c], &factor0) || !fast_25_bit(cpu->ps1[c], &factor1) ||
+        !fast_pair(cpu, d, cpu->fpr[a] * factor0, cpu->ps1[a] * factor1, false))
+        ppc_ps_mul_op(cpu, d, a, c);
+}
+FAST void fast_ps_madd(CPUState* cpu, u8 d, u8 a, u8 c, u8 b, bool subtract, bool negative)
+{
+    f64 exact0, exact1;
+    if (!fast_multiply_add(cpu->fpr[a], cpu->fpr[c], subtract ? -cpu->fpr[b] : cpu->fpr[b], &exact0) ||
+        !fast_multiply_add(cpu->ps1[a], cpu->ps1[c], subtract ? -cpu->ps1[b] : cpu->ps1[b], &exact1) ||
+        !fast_pair(cpu, d, exact0, exact1, negative))
+        ppc_ps_madd_op(cpu, d, a, c, b, subtract, negative);
+}
+
+#define ppc_fadds fast_fadds
+#define ppc_fsubs fast_fsubs
+#define ppc_fmuls fast_fmuls
+#define ppc_fcmp fast_fcmp
+#define ppc_fma fast_fma
+#define ppc_ps_add_op fast_ps_add
+#define ppc_ps_sub_op fast_ps_sub
+#define ppc_ps_mul_op fast_ps_mul
+#define ppc_ps_madd_op fast_ps_madd
+
 #define ppc_psq_load_inline fast_psq_load
 #define ppc_psq_store_inline fast_psq_store
 
