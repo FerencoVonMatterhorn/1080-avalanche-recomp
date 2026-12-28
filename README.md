@@ -15,8 +15,8 @@ The U.S. disc (`GTEE01`, revision 0) boots on Linux and Windows. It plays its in
 | Area | Status |
 | --- | --- |
 | Game startup | Runs from the entry point to the front end. |
-| SDK functions | About 100 functions have proposed names in a [symbol map](tools/gtee01.map). None has been checked against official symbols. |
-| Runtime | Disc reads, interrupts, timers and audio timing work well enough for startup. The pinned GXRuntime needs [a small loader patch](patches/gxruntime-read-be32.patch), and its upstream test suite has a separate compile failure involving its CPU headers. |
+| SDK functions | About 640 functions have proposed names in a [symbol map](tools/gtee01.map). None has been checked against official symbols. |
+| Runtime | Disc reads, interrupts, timers and the memory card work for everything reached so far. The pinned GXRuntime needs [a small loader patch](patches/gxruntime-read-be32.patch), and its upstream test suite has a separate compile failure involving its CPU headers. |
 | Graphics | The logos, the intro movie, the menus and the start of a race draw correctly in frames saved on Linux. The movie has also been seen on Windows. |
 | Audio | Movie sound, music and effects are played. Recordings look right, but nobody has listened to them yet. |
 | Saving | A memory card in slot A, kept in a file. Creating and loading a save works. |
@@ -54,7 +54,7 @@ cmake --build build/headless --parallel
 ctest --test-dir build/headless --output-on-failure
 ```
 
-The runner should print `Guest entry SmokeEntry at 0x80003100` and return with `r3 = 42`. If you already built DolRecomp elsewhere, pass its path as `DOLRECOMP_EXECUTABLE`. Set `GXRUNTIME_SOURCE_DIR` if your GXRuntime checkout is outside `deps/GXRuntime`.
+`ctest` runs that test and checks the fast CPU helpers, the memory card and the disc tools. The runner should print `Guest entry SmokeEntry at 0x80003100` and return with `r3 = 42`. If you already built DolRecomp elsewhere, pass its path as `DOLRECOMP_EXECUTABLE`. Set `GXRUNTIME_SOURCE_DIR` if your GXRuntime checkout is outside `deps/GXRuntime`.
 
 To generate C without building the runner, put `dolrecomp` on your `PATH` and run the fixture generator.
 

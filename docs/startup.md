@@ -7,9 +7,6 @@ Findings for `GTEE01` revision 0. Everything here was run on Linux x86_64 unless
 The game boots, plays its intro movie, creates and loads a save, and goes through its menus into a race, with pictures
 and sound. Left alone, its front end goes back to the movie. **No missing service stops it now.**
 
-Built with a window, it also draws. Frames saved on Linux show the Nintendo and Dolby logos, the title cards and the
-intro movie in the right colors.
-
 With Mesa's software renderer the window falls short of real time. The Windows version shows the intro movie on a PC with
 a graphics card; its speed there has not been measured.
 
@@ -19,7 +16,7 @@ What it does when nobody presses a button (170 guest seconds):
 | --- | --- |
 | 0 s | `__start`, SDK setup, first files loaded |
 | 4.4 s | State 6: the intro movie, `e3movie.thp`. A frame taken from guest RAM at 10 s decodes to a correct picture. |
-| 136.6 s | State 10: the front end. It loads `UI/bgFrontEnd1` and starts a streamed music track. |
+| 136.6 s | State 10, the transition into state 1, the front end. It loads `UI/bgFrontEnd1` and starts a streamed music track. |
 | 168.3 s | The front end ends and state 6 starts again |
 
 That the front end times out because nobody presses a button is an inference from this order.
@@ -27,10 +24,10 @@ That the front end times out because nobody presses a button is an inference fro
 The last address in that run is `0x8013A5D4`, the idle loop of the OS scheduler. It only shows that the CPU was waiting
 for the next interrupt when the limit was reached. The run entered 1,278 distinct functions.
 
-The trace is repeatable: three 6-second runs gave byte-identical traces of 1,530,163 lines. The longer runs were not
-compared with each other. Traces from before the graphics FIFO registers existed differ from 0.08 seconds on: the
-function at `0x801542C8` now reads the real FIFO write pointer instead of 0, which shifts everything after it by
-16 cycles. Each function is still entered the same number of times.
+The trace is repeatable: at the time of that run, three 6-second runs gave byte-identical traces of 1,530,163 lines. The
+longer runs were not compared with each other. Traces from before the graphics FIFO registers existed differ from 0.08
+seconds on: the function at `0x801542C8` now reads the real FIFO write pointer instead of 0, which shifts everything
+after it by 16 cycles. Each function is still entered the same number of times.
 
 ## Race, speed and sound
 
@@ -38,8 +35,12 @@ Presses that lead to the first race of the novice challenge:
 
 `--press "8:START 12:START 16:A 18:A 20:A 23:A 26:A 29:A 32:A 35:A 38:A 41:A 44:A 47:A 50:SUP/60"`
 
-The race draws correctly in the frames looked at (up to 10 seconds into it, on Linux with software rendering). Nobody
-has finished a race yet.
+The race draws correctly in the frames looked at (up to 14 seconds into it, on Linux with software rendering). Nobody
+has confirmed that a race can be finished.
+
+Runs of 170 guest seconds without graphics, with presses aimed at gate challenge, trick attack, time trial, multiplayer,
+LAN, options and the row below multiplayer, ended without a crash or a missing service. The first three entered about
+2,450 functions each and the others about 1,480, so the others probably never left the menus (an inference).
 
 `src/game/fast_cpu.h` replaces the most used CPU helpers with inline versions. The test `fast-cpu` compares them with
 DolRecomp's functions on random and special values, and after 55.6 guest seconds of that run the guest's RAM is
@@ -63,7 +64,8 @@ file is a raw card image like the ones Dolphin uses, but moving saves between th
 
 ## How to run it
 
-The runner is an optional target. It needs `main.dol` and a plain ISO; neither belongs in the repo, and Git ignores
+Set up DolRecomp and GXRuntime as in the [README](../README.md#run-the-test-yourself) first. The runner is an optional
+target. It needs `main.dol` and a plain ISO; neither belongs in the repo, and Git ignores
 `dump/`, `build/` and disc image formats.
 
 ```sh
@@ -75,10 +77,11 @@ cmake --build build/game --parallel --target gtee01-headless
 ./build/game/gtee01-headless --iso game.iso --map tools/gtee01.map --trace build/trace.txt dump/main.dol
 ```
 
-The first build takes a few minutes. A run stops after 2 guest seconds (`--max-cycles`, at 486,000,000 cycles per
-second) or 60 real seconds (`--timeout`), whichever is first, and prints the last functions entered and the stubs used.
-`--trace-unique` logs each function once. `--press "8:START 16:START 20:A"` presses buttons at those guest times. `GAME_LOG_DISC=1` logs disc commands. `--dump-ram FILE` writes guest RAM,
-which contains game data, so keep that file out of the repo.
+The first build takes a few minutes. Without a window, a run stops after 2 guest seconds (`--max-cycles`, at 486,000,000
+cycles per second) or 60 real seconds (`--timeout`), whichever is first, and prints the last functions entered and the
+stubs used. `--trace-unique` logs each function once. `--press "8:START 16:START 20:A"` presses buttons at those guest
+times. `GAME_LOG_DISC=1` logs disc commands. `--dump-ram FILE` writes guest RAM, which contains game data, so keep that
+file out of the repo.
 
 Each trace line has the cycle count, guest address, LR, r1 and r3.
 
@@ -108,9 +111,9 @@ To check pictures on a machine without a display, set `SDL_VIDEO_DRIVER=offscree
 `AURORA_FRAME_DUMP=/some/folder`. `AURORA_FRAME_DUMP_STEP=30` saves every 30th frame. A software renderer such as
 Mesa's lavapipe is accepted in this mode only. `GAME_LOG_VIDEO=1` prints what the renderer is doing.
 
-F11 switches to full screen and back. The keyboard is controller 1, together with the first gamepad: arrow keys are the stick, Space is A, C is B, X is X, V
-is Y, F is Z, Q and E are L and R, Enter is Start, WASD is the D-pad and the numpad is the C-stick. These are key
-positions on a US keyboard. `GAME_WINDOW_SIZE=640x480` changes the window size.
+F11 switches to full screen and back. The keyboard is controller 1, together with the first gamepad: arrow keys are the
+stick, Space is A, C is B, X is X, V is Y, F is Z, Q and E are L and R, Enter is Start, WASD is the D-pad and the numpad
+is the C-stick. These are key positions on a US keyboard. `GAME_WINDOW_SIZE=640x480` changes the window size.
 
 How it works: writes to the graphics FIFO go straight to GXRuntime's renderer. When the FIFO that the CPU fills is not
 the one the GPU reads, the game is recording a display list, and the data goes to RAM instead. A frame is shown when
@@ -118,8 +121,22 @@ the game points the video interface at it, and guest time is held to 59.94 field
 
 ### Windows build
 
-Zig can cross-compile the same runner for 64-bit Windows. A 10-second run on a
-Windows PC stopped at the same address and cycle count as on Linux, with the same number of function entries.
+Zig can cross-compile the same runner for 64-bit Windows. A 10-second run of an early version on a Windows PC stopped at
+the same address and cycle count as on Linux, with the same number of function entries.
+
+It expects Zig 0.15.2 and four small wrapper scripts in `deps/toolchain/bin`:
+
+```sh
+mkdir -p deps/toolchain/bin
+curl -fL https://ziglang.org/download/0.15.2/zig-x86_64-linux-0.15.2.tar.xz | tar -xJ -C deps/toolchain
+ln -s ../zig-x86_64-linux-0.15.2/zig deps/toolchain/bin/zig
+for tool in cc c++ ar ranlib; do
+  printf '#!/bin/sh\nexec "$(dirname "$0")/zig" %s "$@"\n' "$tool" > "deps/toolchain/bin/$tool"
+  chmod +x "deps/toolchain/bin/$tool"
+done
+```
+
+Then:
 
 ```sh
 cmake -S . -B build/windows -DCMAKE_TOOLCHAIN_FILE="$PWD/cmake/windows-zig.cmake" \
@@ -836,17 +853,23 @@ The runner prints the ones marked * when they are used.
 - * Exception vectors and the system call vector run as host code.
 - * Drive info is all zero.
 - * Without a window, graphics FIFO data is dropped. Only draw-done and draw-sync are answered.
-- The GPU finishes each command at once, so the FIFO's pointers never move and its breakpoints never fire.
+- To the game, the GPU never lags behind: the FIFO's pointers never move and its breakpoints never fire.
 - The DSP's program is not run. The game uses Nintendo's AX mixer, and GXRuntime's model of it handles the command
   lists. Its resampling is linear, where the real one has a better filter.
 - * Streamed audio setup is ignored. The music itself is decoded.
 - Disc, EXI, SI and ARAM transfers finish at once.
-- The boot ROM behind EXI, which holds fonts, reads as zero. SRAM settings are not kept between runs. Slot B is empty.
+- * The boot ROM behind EXI, which holds fonts, reads as zero.
+- * Streamed music always plays at 48 kHz, even if the game asks for 32 kHz.
+- SRAM settings are not kept between runs. Slot B is empty.
 - Controllers are polled once per field, not as often as the game asks.
 - The video beam position does not advance.
 - The apploader is not run. Its results (file table, BI2 and arena end) are rebuilt from the disc.
-- The soft reset (holding B, X and Start) does not work yet: it ends the program with "no recompiled code at 0x81300000".
+- A reset does not go through the boot ROM and the apploader: the runner clears memory and the devices and loads the game
+  again. Holding B, X and Start does this, as on the console. The memory card, the clock and ARAM keep their contents.
+
+[hardware-coverage.md](hardware-coverage.md) says which of these a player could notice.
 
 ## Next step
 
-Play through more of the game and fix what breaks.
+Try the Windows version again for speed, sound and controllers, then play through more of the game and fix what breaks.
+[game-code.md](game-code.md) describes the game's own code, and [lan-play.md](lan-play.md) plans the LAN mode.
