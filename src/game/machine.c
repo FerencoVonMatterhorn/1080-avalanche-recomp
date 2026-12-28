@@ -371,6 +371,12 @@ void machine_advance(Machine* m)
         m->next_retrace += CYCLES_PER_FIELD;
         dol_interrupts_assert_vi_retrace(&m->interrupts);
     }
+    /* The AI consumes one 32-byte block per 8 stereo samples. The samples are
+     * dropped, but the game waits for the DMA to finish its buffers. */
+    while (m->cycles >= m->next_audio_block) {
+        m->next_audio_block += CPU_HZ / m->audio.chunks_per_second;
+        dol_audio_dma_poll(&m->audio, NULL);
+    }
     dol_interrupts_set_source(&m->interrupts, DOL_PI_CAUSE_EXI, dol_exi_interrupt_pending(&m->exi));
     dol_interrupts_set_source(&m->interrupts, DOL_PI_CAUSE_SI, dol_si_interrupt_pending(&m->si));
     dol_interrupts_set_source(&m->interrupts, DOL_PI_CAUSE_DI, dol_di_interrupt_pending(&m->di));

@@ -44,6 +44,7 @@ typedef struct Machine {
     u64 cycles;        /* guest cycles before the current dispatch */
     s64 slice;         /* downcount when the current dispatch began */
     u64 next_retrace;
+    u64 next_audio_block;
     bool decrementer_pending;
 
     bool stopped;
