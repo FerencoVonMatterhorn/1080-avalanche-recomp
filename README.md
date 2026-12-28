@@ -17,10 +17,10 @@ The U.S. disc (`GTEE01`, revision 0) boots on Linux and Windows. It plays its in
 | Game startup | Runs from the entry point to the front end. |
 | SDK functions | About 640 functions have proposed names in a [symbol map](tools/gtee01.map). None has been checked against official symbols. |
 | Runtime | Disc reads, interrupts, timers and the memory card work for everything reached so far. The pinned GXRuntime needs [a small loader patch](patches/gxruntime-read-be32.patch), and its upstream test suite has a separate compile failure involving its CPU headers. |
-| Graphics | The logos, the intro movie, the menus, a race and its results screen draw correctly in frames saved on Linux. The movie has also been seen on Windows. |
-| Audio | Movie sound, music and effects are played. Recordings look right, but nobody has listened to them yet. |
+| Graphics | The logos, the intro movie, the menus, a race and its results screen draw correctly in frames saved on Linux. On Windows, the menus and a whole race have been played. |
+| Audio | Movie sound, music and effects are played. Heard on Windows, with a small stutter now and then. |
 | Widescreen | `--wide` shows races in 16:9, menus and movies in 4:3. |
-| Saving | A memory card in slot A, kept in a file. Creating and loading a save works. |
+| Saving | A memory card in slot A, kept in a file. Creating and loading a save works, also on Windows. |
 | Input | Gamepad or keyboard. [docs/startup.md](docs/startup.md#with-a-window) lists the keys. |
 | LAN play | Experimental, behind `--lan`: two copies on one PC connect. See [docs/lan-play.md](docs/lan-play.md). |
 
