@@ -69,7 +69,7 @@ if(GAME_DOL)
     list(TRANSFORM game_runtime_sources REPLACE "(.+)" "${GXRUNTIME_SOURCE_DIR}/src/\\1.c")
 
     add_library(gtee01-game OBJECT
-        src/game/disc.c src/game/dsp.c src/game/machine.c src/game/trace.c
+        src/game/disc.c src/game/dsp.c src/game/machine.c src/game/pad.c src/game/trace.c
         "${DOLRECOMP_SOURCE_DIR}/src/cpu/cpu.c" ${game_runtime_sources} ${game_chunks})
     target_include_directories(gtee01-game PUBLIC
         src src/game/shim "${DOLRECOMP_SOURCE_DIR}/src" "${GXRUNTIME_SOURCE_DIR}/include"

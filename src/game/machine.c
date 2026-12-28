@@ -202,7 +202,9 @@ BUS_READ(read_si)
 BUS_WRITE(write_si)
 {
     (void)cpu;
-    dol_si_mmio_write(&((Machine*)user)->si, ea, size, value);
+    Machine* m = user;
+    dol_si_mmio_write(&m->si, ea, size, value);
+    if (ea == DOL_SI_BASE + DOL_SI_COMCSR_OFF && value & DOL_SI_TSTART) pad_transfer(m);
     return true;
 }
 BUS_READ(read_di)
@@ -440,6 +442,7 @@ void machine_advance(Machine* m)
         m->next_retrace += CYCLES_PER_FIELD;
         dol_interrupts_assert_vi_retrace(&m->interrupts);
         if (m->video) m->video->retrace(m);
+        pad_poll(m);
     }
     if (m->frame_ready && m->video) m->video->show_frame(m);
     m->frame_ready = false;

@@ -7,7 +7,8 @@ Findings for `GTEE01` revision 0. Everything here was run on Linux x86_64 unless
 The game boots, loads its first files, plays its intro movie, enters its front end and, with no controller attached,
 goes back to the movie. In the longest run (170 guest seconds, 82,620,000,123 cycles, stopped by the cycle limit) there
 was no crash, unhandled hardware access or unknown disc command. **No missing service stops it now.** The next thing it
-lacks is controller input.
+lacked was controller input, which works now: with Start and A pressed it goes through the title screen, the memory
+card question, the main menu and the challenge, character and board menus.
 
 Built with a window, it also draws. Frames saved on Linux show the Nintendo and Dolby logos, the title cards and the
 intro movie in the right colors.
@@ -49,7 +50,7 @@ cmake --build build/game --parallel --target gtee01-headless
 
 The first build takes a few minutes. A run stops after 2 guest seconds (`--max-cycles`, at 486,000,000 cycles per
 second) or 60 real seconds (`--timeout`), whichever is first, and prints the last functions entered and the stubs used.
-`--trace-unique` logs each function once. `GAME_LOG_DISC=1` logs disc commands. `--dump-ram FILE` writes guest RAM,
+`--trace-unique` logs each function once. `--press "8:START 16:START 20:A"` presses buttons at those guest times. `GAME_LOG_DISC=1` logs disc commands. `--dump-ram FILE` writes guest RAM,
 which contains game data, so keep that file out of the repo.
 
 Each trace line has the cycle count, guest address, LR, r1 and r3.
@@ -79,6 +80,10 @@ cannot open a real window, only draw offscreen.
 To check pictures on a machine without a display, set `SDL_VIDEO_DRIVER=offscreen` and
 `AURORA_FRAME_DUMP=/some/folder`. `AURORA_FRAME_DUMP_STEP=30` saves every 30th frame. A software renderer such as
 Mesa's lavapipe is accepted in this mode only. `GAME_LOG_VIDEO=1` prints what the renderer is doing.
+
+The keyboard is controller 1, together with the first gamepad: arrow keys are the stick, Space is A, C is B, X is X, V
+is Y, F is Z, Q and E are L and R, Enter is Start, WASD is the D-pad and the numpad is the C-stick. These are key
+positions on a US keyboard. `GAME_WINDOW_SIZE=640x480` changes the window size.
 
 How it works: writes to the graphics FIFO go straight to GXRuntime's renderer. When the FIFO that the CPU fills is not
 the one the GPU reads, the game is recording a display list, and the data goes to RAM instead. A frame is shown when
@@ -274,13 +279,12 @@ The runner prints the ones marked * when they are used.
 - * Streamed audio setup is ignored, and streamed audio is timed but not decoded.
 - Disc, EXI, SI and ARAM transfers finish at once.
 - No EXI device is attached: the clock, SRAM and memory cards read as empty.
-- No controller is attached.
+- Controllers are polled once per field, not as often as the game asks.
 - The AI sample counter (`0xCC006C08`) and the video beam position do not advance. The code at `0x80149308` would wait
   forever on that counter; it has not been reached.
 - The apploader is not run. Its results (file table, BI2 and arena end) are rebuilt from the disc.
 
 ## Next step
 
-Attach a scripted controller to the SI device and press Start in the front end. That is the shortest way to reach code
-that has not run yet, such as menus, the memory card and race loading. The memory card and SRAM are the likely blockers
-after that (an inference).
+Find out what the game needs for a race, then add a memory card and sound. The game is also too slow: menus take about
+as long to compute as they last, before any drawing.

@@ -32,6 +32,7 @@ static void usage(const char* program)
             "  --trace-limit N    stop logging after N lines (default 200000)\n"
             "  --max-cycles N     stop after N guest cycles (default 2 guest seconds, none with a window)\n"
             "  --timeout SECONDS  stop after this much real time (default 60, none with a window)\n"
+            "  --press \"5:START 7:A+LEFT/0.5\"  press buttons at guest times in seconds, for tests\n"
             "  --dump-ram FILE    write guest RAM when the run ends (contains game data)\n",
             program);
     exit(EXIT_FAILURE);
@@ -54,7 +55,8 @@ int main(int argc, char** argv)
     static const struct option long_options[] = {
         {"iso", 1, 0, 'i'},         {"map", 1, 0, 'm'},          {"trace", 1, 0, 't'},
         {"trace-unique", 0, 0, 'u'}, {"trace-limit", 1, 0, 'l'}, {"max-cycles", 1, 0, 'c'},
-        {"timeout", 1, 0, 's'},     {"dump-ram", 1, 0, 'd'},     {0, 0, 0, 0},
+        {"timeout", 1, 0, 's'},     {"dump-ram", 1, 0, 'd'},     {"press", 1, 0, 'p'},
+        {0, 0, 0, 0},
     };
     static Machine m;
     const char *iso = NULL, *map = NULL, *trace = NULL, *dump = NULL;
@@ -75,6 +77,9 @@ int main(int argc, char** argv)
         case 'l': options.limit = number(optarg); break;
         case 'c': max_cycles = number(optarg); break;
         case 'd': dump = optarg; break;
+        case 'p':
+            if (!pad_script(optarg)) return fprintf(stderr, "cannot read the button presses: %s\n", optarg), EXIT_FAILURE;
+            break;
         case 's': timeout = (unsigned)number(optarg); break;
         default: usage(argv[0]);
         }

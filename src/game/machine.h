@@ -6,6 +6,7 @@
 #include "core/cpu.h"
 #include "game/dsp.h"
 #include "game/disc.h"
+#include "game/pad.h"
 #include "gxruntime/audio_dma.h"
 #include "gxruntime/cp.h"
 #include "gxruntime/di.h"
@@ -29,6 +30,8 @@ typedef struct MachineVideo {
     void (*fifo_write)(u64 value, u8 size);  /* commands on their way to the GPU */
     void (*show_frame)(struct Machine* m);   /* the VI was pointed at a frame */
     void (*retrace)(struct Machine* m);      /* once per field */
+    void (*read_pads)(DolPadState pads[4]);
+    void (*rumble)(u32 channel, u32 command); /* 0 stop, 1 rumble, 2 brake */
 } MachineVideo;
 
 /* The CPU's write-gather pipe and the FIFO it fills. */

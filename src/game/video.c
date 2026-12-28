@@ -1,7 +1,9 @@
 #include "game/video.h"
 
+#include <SDL3/SDL_scancode.h>
 #include <SDL3/SDL_timer.h>
 #include <aurora/aurora.h>
+#include <dolphin/pad.h>
 #include <stdio.h>
 #include <stdlib.h>
 
@@ -60,13 +62,55 @@ static void retrace(Machine* m)
     next_field_ns += field_ns;
 }
 
+/* Physical key positions of a US keyboard, so other layouts work the same. */
+static void bind_keyboard(void)
+{
+    PADKeyButtonBinding buttons[PAD_BUTTON_COUNT] = {
+        {SDL_SCANCODE_SPACE, PAD_BUTTON_A},  {SDL_SCANCODE_C, PAD_BUTTON_B},
+        {SDL_SCANCODE_X, PAD_BUTTON_X},      {SDL_SCANCODE_V, PAD_BUTTON_Y},
+        {SDL_SCANCODE_F, PAD_TRIGGER_Z},     {SDL_SCANCODE_RETURN, PAD_BUTTON_START},
+        {SDL_SCANCODE_Q, PAD_TRIGGER_L},     {SDL_SCANCODE_E, PAD_TRIGGER_R},
+        {SDL_SCANCODE_W, PAD_BUTTON_UP},     {SDL_SCANCODE_S, PAD_BUTTON_DOWN},
+        {SDL_SCANCODE_A, PAD_BUTTON_LEFT},   {SDL_SCANCODE_D, PAD_BUTTON_RIGHT},
+    };
+    PADKeyAxisBinding axes[PAD_AXIS_COUNT] = {
+        {SDL_SCANCODE_RIGHT, PAD_AXIS_LEFT_X_POS, 0}, {SDL_SCANCODE_LEFT, PAD_AXIS_LEFT_X_NEG, 0},
+        {SDL_SCANCODE_UP, PAD_AXIS_LEFT_Y_POS, 0},    {SDL_SCANCODE_DOWN, PAD_AXIS_LEFT_Y_NEG, 0},
+        {SDL_SCANCODE_KP_6, PAD_AXIS_RIGHT_X_POS, 0}, {SDL_SCANCODE_KP_4, PAD_AXIS_RIGHT_X_NEG, 0},
+        {SDL_SCANCODE_KP_8, PAD_AXIS_RIGHT_Y_POS, 0}, {SDL_SCANCODE_KP_2, PAD_AXIS_RIGHT_Y_NEG, 0},
+        {SDL_SCANCODE_Q, PAD_AXIS_TRIGGER_L, 0},      {SDL_SCANCODE_E, PAD_AXIS_TRIGGER_R, 0},
+    };
+    PADClearKeyBindings(0);
+    PADSetKeyButtonBindings(0, buttons);
+    PADSetKeyAxisBindings(0, axes);
+    PADSetKeyboardActive(0, true);
+}
+
+static void read_pads(DolPadState pads[4])
+{
+    dol_platform_pad_read(pads);
+}
+
+static void rumble(u32 channel, u32 command)
+{
+    static u32 last[4];
+    if (command != last[channel]) dol_platform_pad_control_motor(channel, command);
+    last[channel] = command;
+}
+
 bool video_start(Machine* m, int argc, char** argv)
 {
-    static const MachineVideo video = {fifo_write, show_frame, retrace};
+    static const MachineVideo video = {fifo_write, show_frame, retrace, read_pads, rumble};
+    unsigned width = 1280, height = 960;
+    const char* size = getenv("GAME_WINDOW_SIZE"); /* such as 640x480 */
+    if (size && (sscanf(size, "%ux%u", &width, &height) != 2 || !width || !height)) {
+        fputs("GAME_WINDOW_SIZE must look like 1280x960\n", stderr);
+        return false;
+    }
     const AuroraBackendConfig config = {
         .app_name = "1080 Avalanche",
-        .window_width = 1280,
-        .window_height = 960,
+        .window_width = width,
+        .window_height = height,
         .vsync = true,
         .info_logging = getenv("GAME_LOG_VIDEO") != NULL,
     };
@@ -78,6 +122,7 @@ bool video_start(Machine* m, int argc, char** argv)
     dol_aurora_set_guest_mem1(m->cpu.ram, m->cpu.ram_size);
     dol_platform_set_guest_address_resolver(resolve_address, m);
     m->video = &video;
+    bind_keyboard();
     return true;
 }
 
