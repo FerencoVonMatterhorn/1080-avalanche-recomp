@@ -1,0 +1,61 @@
+# Runs the README's smoke test and the other tests that need no game files.
+name: Test
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  game-files:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Check that no game files were committed
+        run: python3 tools/check_no_game_files.py --history
+
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        compiler: [gcc, clang]
+    env:
+      CC: ${{ matrix.compiler }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # Keep these commands the same as in README.md.
+      - name: Build DolRecomp
+        run: |
+          git clone https://github.com/ExpansionPak/DolRecomp.git deps/DolRecomp
+          git -C deps/DolRecomp checkout --detach 02e27aca1c408cfcb2a4079a3a5b5ab3ae39d340
+          git -C deps/DolRecomp submodule update --init --recursive
+          cmake -S deps/DolRecomp -B build/dolrecomp -DCMAKE_BUILD_TYPE=Release
+          cmake --build build/dolrecomp --target dolrecomp --parallel 4
+      - name: Fetch and patch GXRuntime
+        run: |
+          git clone https://github.com/aharonahdoot/GXRuntime.git deps/GXRuntime
+          git -C deps/GXRuntime checkout --detach 8a47b0e8ea7dfc39014a4cff4f7895d88494a611
+          git -C deps/GXRuntime apply "$PWD/patches/gxruntime-read-be32.patch"
+      - name: Build the tests
+        run: |
+          cmake -S . -B build/headless \
+            -DDOLRECOMP_EXECUTABLE="$PWD/build/dolrecomp/dolrecomp"
+          cmake --build build/headless --parallel 4
+      - name: Run the tests
+        run: |
+          ./build/headless/gx-headless
+          ctest --test-dir build/headless --output-on-failure
