@@ -35,7 +35,8 @@ static void usage(const char* program)
             "  --trace-unique     log only the first entry of each function\n"
             "  --trace-limit N    stop logging after N lines (default 200000)\n"
             "  --max-cycles N     stop after N guest cycles (default 2 guest seconds)\n"
-            "  --timeout SECONDS  stop after this much real time (default 60)\n",
+            "  --timeout SECONDS  stop after this much real time (default 60)\n"
+            "  --dump-ram FILE    write guest RAM when the run ends (contains game data)\n",
             program);
     exit(EXIT_FAILURE);
 }
@@ -57,10 +58,10 @@ int main(int argc, char** argv)
     static const struct option long_options[] = {
         {"iso", 1, 0, 'i'},         {"map", 1, 0, 'm'},          {"trace", 1, 0, 't'},
         {"trace-unique", 0, 0, 'u'}, {"trace-limit", 1, 0, 'l'}, {"max-cycles", 1, 0, 'c'},
-        {"timeout", 1, 0, 's'},     {0, 0, 0, 0},
+        {"timeout", 1, 0, 's'},     {"dump-ram", 1, 0, 'd'},     {0, 0, 0, 0},
     };
     static Machine m;
-    const char *iso = NULL, *map = NULL, *trace = NULL;
+    const char *iso = NULL, *map = NULL, *trace = NULL, *dump = NULL;
     TraceOptions options = {.limit = 200000};
     u64 max_cycles = 2ull * CPU_HZ;
     unsigned timeout = 60;
@@ -72,6 +73,7 @@ int main(int argc, char** argv)
         case 'u': options.unique = true; break;
         case 'l': options.limit = number(optarg); break;
         case 'c': max_cycles = number(optarg); break;
+        case 'd': dump = optarg; break;
         case 's': timeout = (unsigned)number(optarg); break;
         default: usage(argv[0]);
         }
@@ -119,6 +121,11 @@ int main(int argc, char** argv)
     trace_print_summary(stdout);
     machine_print_stubs(stdout);
     if (options.out) fclose(options.out);
+    if (dump) {
+        FILE* file = fopen(dump, "wb");
+        if (!file || fwrite(m.cpu.ram, 1, m.cpu.ram_size, file) != m.cpu.ram_size || fclose(file))
+            perror(dump);
+    }
     dol_platform_reset();
     machine_free(&m);
     return EXIT_SUCCESS;
