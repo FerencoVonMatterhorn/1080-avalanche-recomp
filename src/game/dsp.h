@@ -24,6 +24,7 @@ typedef struct Dsp {
 } Dsp;
 
 bool dsp_init(struct Machine* m);
+void dsp_reset(struct Machine* m); /* ARAM keeps its contents */
 bool dsp_interrupt_pending(const struct Machine* m);
 
 #endif

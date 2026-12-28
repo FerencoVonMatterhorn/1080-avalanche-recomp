@@ -79,6 +79,7 @@ typedef struct Machine {
     bool decrementer_pending;
     bool devices_used; /* an interrupt line may have changed */
 
+    bool reset_requested; /* the game used the console's reset register */
     bool stopped;
     u32 stop_pc;
     char stop_reason[160];
@@ -86,6 +87,9 @@ typedef struct Machine {
 
 bool machine_init(Machine* m);
 void machine_free(Machine* m);
+/* Clear RAM, the CPU and the devices that a reset must quiet. The disc, the
+ * memory card, the clock, the picture and the cycle count stay. */
+void machine_reset(Machine* m);
 
 u64 machine_now(const Machine* m);
 /* Stop at the next dispatch boundary. Only the first reason is kept. */

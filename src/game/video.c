@@ -1,16 +1,23 @@
 #include "game/video.h"
 
+#include <SDL3/SDL_events.h>
 #include <SDL3/SDL_scancode.h>
 #include <SDL3/SDL_timer.h>
 #include <aurora/aurora.h>
 #include <dolphin/pad.h>
+#include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
+#ifdef _WIN32
+#define WIN32_LEAN_AND_MEAN
+#include <windows.h>
+#endif
 
 #include "gxruntime/aurora_backend.h"
 #include "gxruntime/platform.h"
 
 static u64 next_field_ns;
+static u32 motor[4]; /* the last command for each controller */
 
 static bool resolve_address(void* user, u32 address, u32 size, DolGuestAddressSpace space,
                             DolGuestResourceKind resource, const void** data, u32* available)
@@ -65,7 +72,10 @@ static void retrace(Machine* m)
     dol_aurora_pump_events_if_idle();
     dol_aurora_note_retrace();
     if (!dol_aurora_gx_threaded()) fullscreen_key();
-    if (dol_platform_should_quit()) machine_stop(m, m->cpu.pc, "window closed");
+    /* The runtime handles events when it shows a frame; without new frames the
+     * request to close still waits in the queue. */
+    if (dol_platform_should_quit() || SDL_HasEvent(SDL_EVENT_QUIT))
+        machine_stop(m, m->cpu.pc, "window closed");
     const u64 now = SDL_GetTicksNS();
     if (next_field_ns > now) SDL_DelayPrecise(next_field_ns - now);
     else if (now - next_field_ns > 100000000u) next_field_ns = now; /* too far behind to catch up */
@@ -103,15 +113,22 @@ static void read_pads(DolPadState pads[4])
 
 static void rumble(u32 channel, u32 command)
 {
-    static u32 last[4];
-    if (command != last[channel]) dol_platform_pad_control_motor(channel, command);
-    last[channel] = command;
+    if (command != motor[channel]) dol_platform_pad_control_motor(channel, command);
+    motor[channel] = command;
 }
 
 static void play(const s16* samples, u32 frames)
 {
     dol_platform_audio_set_sample_rate(AUDIO_HZ); /* the game's own rate is already converted */
     dol_platform_audio_push(samples, frames);
+}
+
+/* The graphics libraries abort the program on errors they cannot handle. */
+static void on_abort(int signal_number)
+{
+    (void)signal_number;
+    video_message("The drawing had to stop, probably because of the graphics card or its driver "
+                  "(Vulkan or Direct3D 12 is needed).");
 }
 
 bool video_start(Machine* m, int argc, char** argv)
@@ -130,6 +147,7 @@ bool video_start(Machine* m, int argc, char** argv)
         .vsync = true,
         .info_logging = getenv("GAME_LOG_VIDEO") != NULL,
     };
+    signal(SIGABRT, on_abort);
     if (!dol_aurora_initialize(argc, argv, &config)) return false;
     if (aurora_get_backend() == BACKEND_NULL) {
         fputs("no usable graphics card or driver (Vulkan or Direct3D 12 is needed)\n", stderr);
@@ -150,5 +168,15 @@ void video_run(int (*game)(void*), void* user)
 
 void video_stop(void)
 {
+    for (u32 i = 0; i < 4; ++i) rumble(i, 0); /* else a controller keeps shaking */
     dol_aurora_shutdown();
+}
+
+/* Runs before the check for AVX2, so it must not use such instructions. */
+__attribute__((target("no-avx"))) void video_message(const char* text)
+{
+    fprintf(stderr, "%s\n", text);
+#ifdef _WIN32 /* there the text above is easily missed */
+    MessageBoxA(NULL, text, "1080 Avalanche", MB_OK | MB_ICONERROR | MB_SETFOREGROUND);
+#endif
 }

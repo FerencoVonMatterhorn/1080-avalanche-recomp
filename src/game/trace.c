@@ -117,6 +117,7 @@ void game_trace_entry(CPUState* cpu, u32 address)
         print_entry(options.out, entry);
     }
     if (address == GTEE01_OS_REPORT) echo_report(cpu);
+    if (address == GTEE01_HALT) machine_stop(m, cpu->lr, "the game stopped itself after a fatal error");
 }
 
 void trace_print_summary(FILE* out)

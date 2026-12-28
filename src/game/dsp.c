@@ -174,10 +174,15 @@ static bool dsp_write(void* user, CPUState* cpu, u32 ea, u8 size, u64 value)
     return true;
 }
 
+void dsp_reset(Machine* m)
+{
+    m->dsp = (Dsp){.control = CSR_HALT};
+}
+
 bool dsp_init(Machine* m)
 {
     aram_init();
-    m->dsp.control = CSR_HALT;
+    dsp_reset(m);
     return dol_mmio_bus_register(&m->bus, DSP_BASE, DSP_REGISTER_BYTES, dsp_read, dsp_write, m);
 }
 

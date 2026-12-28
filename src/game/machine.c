@@ -177,6 +177,8 @@ static void instruction_fallback(CPUState* cpu, u32 raw, u32 cia)
 #define BUS_WRITE(name) \
     static bool name(void* user, CPUState* cpu, u32 ea, u8 size, u64 value)
 
+#define PI_RESET (DOL_PI_BASE + 0x24u)
+
 BUS_READ(read_vi_pi)
 {
     Machine* m = user;
@@ -188,6 +190,10 @@ BUS_WRITE(write_vi_pi)
 {
     Machine* m = user;
     (void)cpu;
+    if (ea == PI_RESET) { /* bit 0 clear resets; the SDK then waits in a loop */
+        if (!(value & 1)) m->reset_requested = true;
+        return true;
+    }
     dol_interrupts_mmio_write(&m->interrupts, ea, size, value);
     /* The SDK writes the high half of the frame address last. */
     if (ea == DOL_VI_BASE + DOL_VI_TFBL_HI_OFF) m->frame_ready = true;
@@ -349,7 +355,8 @@ static void gather_to_ram(Machine* m, u64 value, u8 size)
 /* The GPU runs ahead of the CPU here: each command is drawn, or dropped when
  * there is no video, before the CPU continues. So the pixel engine commands that
  * the CPU waits for are answered at once. The SDK writes them as the byte 0x61
- * followed by one word, which is what this looks for. */
+ * followed by one word, which is what this looks for. Vertex data can have the
+ * same bytes, so only the SDK's functions for it count. */
 static void write_fifo(Machine* m, u64 value, u8 size)
 {
     if (m->gather.base != (m->cp.fifo_base & PI_FIFO_ADDRESS)) {
@@ -365,7 +372,7 @@ static void write_fifo(Machine* m, u64 value, u8 size)
         machine_stub(m, "GX: nothing is drawn; only draw-done and draw-sync are answered");
     }
     m->gather.used = 0;
-    if (m->fifo_bp_command && size == 4) {
+    if (m->fifo_bp_command && size == 4 && m->cpu.pc - GTEE01_DRAW_SYNC < GTEE01_DRAW_SYNC_SIZE) {
         const u16 token = (u16)value;
         switch (value >> 24) {
         case 0x45: /* draw done */
@@ -445,6 +452,30 @@ bool machine_init(Machine* m)
            dol_mmio_bus_register(&m->bus, DOL_EXI_BASE, DOL_EXI_REGISTER_BYTES, read_exi, write_exi, m) &&
            dol_mmio_bus_register(&m->bus, 0xCC006C00u, DOL_AUDIO_DMA_AI_REG_BYTES, read_ai, write_ai, m) &&
            dsp_init(m);
+}
+
+void machine_reset(Machine* m)
+{
+    const u64 timebase = m->cpu.timebase; /* keeps running on a console */
+    if (m->video) m->video->finish();
+    cpu_reset(&m->cpu);
+    m->cpu.timebase = timebase;
+    memset(m->spr, 0, sizeof m->spr);
+    m->spr[SPR_PVR] = PPC_GEKKO_PVR;
+    m->spr[SPR_DEC] = 0x7FFFFFFFu;
+    dol_interrupts_init(&m->interrupts);
+    dol_si_init(&m->si);
+    dol_di_init(&m->di); /* disc_insert connects the drive again */
+    dol_pe_init(&m->pe);
+    dol_cp_init(&m->cp);
+    dol_audio_dma_init(&m->audio);
+    dsp_reset(m);
+    m->stream = (DiscStream){.updated = m->cycles};
+    m->gather = (WriteGather){0};
+    m->pe_enables = 0;
+    m->slice = 0;
+    m->fifo_bp_command = m->frame_ready = m->decrementer_pending = m->reset_requested = false;
+    m->devices_used = true;
 }
 
 void machine_free(Machine* m)
