@@ -18,7 +18,7 @@ What it does when nobody presses a button (170 guest seconds):
 | Guest time | What happens |
 | --- | --- |
 | 0 s | `__start`, SDK setup, first files loaded |
-| 4.4 s | State 6: the intro movie, `choke-video.thp`. A frame taken from guest RAM at 10 s decodes to a correct picture. |
+| 4.4 s | State 6: the intro movie, `e3movie.thp`. A frame taken from guest RAM at 10 s decodes to a correct picture. |
 | 136.6 s | State 10: the front end. It loads `UI/bgFrontEnd1` and starts a streamed music track. |
 | 168.3 s | The front end ends and state 6 starts again |
 
@@ -845,6 +845,7 @@ The runner prints the ones marked * when they are used.
 - Controllers are polled once per field, not as often as the game asks.
 - The video beam position does not advance.
 - The apploader is not run. Its results (file table, BI2 and arena end) are rebuilt from the disc.
+- The soft reset (holding B, X and Start) does not work yet: it ends the program with "no recompiled code at 0x81300000".
 
 ## Next step
 
