@@ -6,6 +6,7 @@
 
 #include "game/gtee01.h"
 #include "game/machine.h"
+#include "game/wide.h"
 
 enum { RECENT = 32, SLOTS = (GTEE01_TEXT_END - GTEE01_TEXT_START) / 4 };
 
@@ -116,6 +117,7 @@ void game_trace_entry(CPUState* cpu, u32 address)
         ++logged;
         print_entry(options.out, entry);
     }
+    if (m->wide.on) wide_entry(m, address);
     if (address == GTEE01_OS_REPORT) echo_report(cpu);
     if (address == GTEE01_HALT) machine_stop(m, cpu->lr, "the game stopped itself after a fatal error");
 }

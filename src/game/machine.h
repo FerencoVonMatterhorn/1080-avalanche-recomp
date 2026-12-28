@@ -38,6 +38,20 @@ typedef struct MachineVideo {
     void (*finish)(void);                    /* wait until all commands are drawn */
 } MachineVideo;
 
+typedef struct WidePanel {
+    f32 anchor, left, right, top, bottom;
+} WidePanel;
+
+/* What the 2D race display needs to know between calls; see wide.c. */
+typedef struct WideState {
+    bool on;         /* --wide */
+    bool race_drawn; /* in the frame being drawn */
+    bool race_shown; /* in the last finished frame */
+    bool begin, fade, scene, display, quarters;
+    f32 anchor;
+    WidePanel panel; /* the last one in a corner of a menu */
+} WideState;
+
 /* The CPU's write-gather pipe and the FIFO it fills. */
 typedef struct WriteGather {
     u32 base, end, pointer; /* physical */
@@ -68,6 +82,7 @@ typedef struct Machine {
     WriteGather gather;
     const MachineVideo* video;
     bool frame_ready;
+    WideState wide;
     u32 spr[1024];
     u8 locked_cache[LOCKED_CACHE_SIZE];
     FILE* disc;

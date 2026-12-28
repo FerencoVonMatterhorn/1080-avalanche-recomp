@@ -94,6 +94,16 @@ else()
 endif()
 add_test(NAME net-adapter COMMAND net-adapter-test)
 
+# Where --wide puts the parts of the race display.
+add_executable(wide-test tests/wide_test.c src/game/wide.c)
+target_include_directories(wide-test PRIVATE
+    src src/game/shim "${DOLRECOMP_SOURCE_DIR}/src" "${GXRUNTIME_SOURCE_DIR}/include")
+target_compile_options(wide-test PRIVATE ${game_cpu_options})
+if(NOT WIN32)
+    target_link_libraries(wide-test PRIVATE m)
+endif()
+add_test(NAME wide COMMAND wide-test)
+
 # The disc tools must reject damaged input and never overwrite the disc image.
 if(NOT CMAKE_CROSSCOMPILING)
     add_test(NAME tools COMMAND Python3::Interpreter "${CMAKE_CURRENT_SOURCE_DIR}/tests/tools_test.py")
@@ -127,7 +137,7 @@ if(GAME_DOL)
 
     add_library(gtee01-game OBJECT
         src/game/audio.c src/game/disc.c src/game/dsp.c src/game/exi.c src/game/machine.c src/game/net_adapter.c
-        src/game/net_link.c src/game/pad.c src/game/pauses.c src/game/trace.c
+        src/game/net_link.c src/game/pad.c src/game/pauses.c src/game/trace.c src/game/wide.c
         "${DOLRECOMP_SOURCE_DIR}/src/cpu/cpu.c" ${game_runtime_sources} ${game_chunks})
     target_include_directories(gtee01-game PUBLIC
         src src/game/shim "${DOLRECOMP_SOURCE_DIR}/src" "${GXRUNTIME_SOURCE_DIR}/include"

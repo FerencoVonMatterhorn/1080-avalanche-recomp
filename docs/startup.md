@@ -138,8 +138,9 @@ F11 switches to full screen and back. The keyboard is controller 1, together wit
 Space is A, C is B, X is X, V is Y, F is Z, Q and E are L and R, Enter is Start, the arrow keys are the D-pad and the
 numpad is the C-stick. These are key positions on a US keyboard. `GAME_WINDOW_SIZE=640x480` changes the window size.
 Sound is kept 100 ms ahead so that short pauses are not heard; `DOL_AUDIO_PREBUFFER_MS` changes that.
-`--wide` shows races in 16:9 with more of the track at the sides; the score display is stretched for now, see
-[enhancements.md](enhancements.md). `--lan` connects copies of the game for LAN Mode, see [lan-play.md](lan-play.md).
+`--wide` shows races in 16:9 with more of the track at the sides and the 2D display in proportion, and
+menus and movies in 4:3 with bars at the sides. See [enhancements.md](enhancements.md).
+`--lan` connects copies of the game for LAN Mode, see [lan-play.md](lan-play.md).
 
 ### When it stutters
 

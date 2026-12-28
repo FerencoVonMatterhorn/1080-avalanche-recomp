@@ -1,14 +1,14 @@
 # Widescreen, resolution and frame rate
 
-What it takes to show `GTEE01` revision 0 wider, sharper and smoother than the console did. Only the first step, races in
-16:9 with `--wide`, is built in. "Tested" means that it was run; "read" means that it comes from reading the translated code or the renderer.
+What it takes to show `GTEE01` revision 0 wider, sharper and smoother than the console did. Only races in 16:9 with their 2D
+display in proportion, `--wide`, are built in. "Tested" means that it was run; "read" means that it comes from reading the translated code or the renderer.
 Addresses are for this revision only.
 
 ## In short
 
 | Goal | State | Next step |
 | --- | --- | --- |
-| 16:9 | One constant widens the race view and the game's own culling. Tested. | Built in as `--wide`; the HUD is next |
+| 16:9 | One constant widens the race view and the game's own culling. Tested. | Built in as `--wide`, with the 2D display in proportion |
 | Higher resolution | The renderer already draws at the window's size. Read. | Let the player choose a height |
 | More than 60 frames | The game cannot run faster safely, but the renderer can blend frames in between. Read. | Try it on a PC with a fast screen |
 
@@ -67,7 +67,39 @@ The same change was also drawn offscreen on Linux, up to 27 seconds into the rac
 (`[aspect] game projects at 16:9`). Next to the original at three
 same moments, riders and scenery have the same size and place, and more shows on both sides without gaps. In all six wide
 frames looked at, full-screen effects (the letterbox bars before the start, the red flash) cover the
-whole width. The HUD is stretched sideways by a third but stays readable and in its corners.
+whole width. By itself this change leaves the 2D display a third too wide; the next section is about that.
+
+### 2D display
+
+`src/game/wide.c` puts it right while the game runs, without changes to the game's code. The runner already gets control at
+every function entry; with `--wide` it uses that at eight functions, listed in `src/game/gtee01.h`.
+
+A 2D scene is a tree of named groups with objects in them. `0x8001ECDC` loads the shared projection (see below) for a
+scene, `0x8001F9D4` and `0x8001F8E8` go through the groups, and `0x8001EF3C` draws one object. The display's scene is at
+`0x80283FF8`; its groups have names such as `Map`, `Speed`, `1Health` and `Balance Meter`. (High.)
+
+While a race is drawn, each object gets a projection that is three quarters as wide and keeps one point in place:
+
+| What | Point |
+| --- | --- |
+| Time, best time, score, power, damage, lives | left edge |
+| Speed, position, map, coins, trick score, "Replay" | right edge |
+| Countdown, jump and balance meters, messages, pause menu, results | middle |
+| The panel for the buttons in the corner of the pause menu and results | left edge |
+| `Passing`, which may point at a rider | its own place |
+| Anything as wide as the screen or exactly half of it | keeps its full width |
+| With three or four players | the edges and middle of each player's quarter |
+
+The fade between two states, the blur and everything else with the shared projection but outside these scenes keep the
+full width. The marker above the opponent is drawn with the race camera and needs no change.
+
+Frames without a race (menus, movies, loading screens) are shown in 4:3 with bars at the sides. The front end's own 3D
+scene projects at 4:3, so this is what it is made for. `DOL_ASPECT` still overrides the shape of the picture.
+
+**Tested** offscreen on Linux: the first match race from the flyover to the results of a lost race, with the pause menu, and
+the start of races with two and four players. Without graphics, 55.6 guest seconds of that race gave the same sound and the
+same RAM apart from the shared projection as `--wide` did before; without `--wide` all of the RAM is the same. Replays, LAN
+play, the other game modes and the results of a won race were not run; for them the places come from the game's files.
 
 ### Other 4:3 places
 
@@ -114,18 +146,15 @@ Setting the aspect mode to 16:9 without changing the game only stretches the 4:3
 ## Plan
 
 1. **`--wide`, off by default: done.** After `main.dol` is loaded into RAM, also after a soft reset, the word at
-   `0x802E2928` must be `3F6EEEEF` and becomes `3F9F49F5`. Nothing else changes, and the renderer
-   switches to 16:9 by itself. The HUD is a third too wide at this point.
-   Risks: the split screen, replays and other tracks are untested, and drawing more scenery costs some speed.
+   `0x802E2928` must be `3F6EEEEF` and becomes `3F9F49F5`. The runner tells the renderer when to show 16:9.
+   Risks: replays and other tracks are untested, and drawing more scenery costs some speed.
 2. **Render height.** Add a setting that calls `dol_aurora_set_render_height`, and one for anisotropic filtering.
    Risks: effects that copy the picture and read it back were made for 640x448 and can blur or shift. The menus' textures
    stay as they are.
-3. **Front end in 16:9.** Do the same with `0x802E3E1C`. Leave the three projections of unknown purpose until someone has
+3. **Front end in 16:9.** Menus are shown in 4:3 now. To widen their 3D scene, do the same with `0x802E3E1C`. Leave the three projections of unknown purpose until someone has
    seen what they draw.
-4. **HUD proportions.** Squeeze the shared projection at `0x802266D0` to three quarters about the middle (x scale
-   0.0023438, offset -0.75) while a race is drawn. This is the form that the renderer's HUD option looks for.
-   Risks: fades and full-screen pictures use the same projection and would leave bars at the sides, so they need an
-   exception. The HUD's own projections need the same change.
+4. **HUD proportions: done,** see "2D display" above. The renderer's own HUD option guesses from the position of each
+   draw and is switched off.
 5. **Frames in between.** Offer `dol_aurora_set_frame_rate` as an option. It adds up to one game frame (17 ms) of delay.
    Risks: camera cuts, snow and particles may smear, and places where the game drops to 30 may look uneven. It needs a
    real screen above 60 Hz to test, and vertical sync on.

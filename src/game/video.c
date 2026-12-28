@@ -45,6 +45,8 @@ static u16 vi_register(const Machine* m, u32 offset)
 
 static void show_frame(Machine* m)
 {
+    /* 16:9 for races, 4:3 with bars at the sides for everything else. */
+    if (m->wide.on && !getenv("DOL_ASPECT")) dol_aurora_set_aspect_mode(m->wide.race_shown ? 2 : 1);
     const u32 frame = dol_interrupts_vi_tfbl_address(&m->interrupts);
     const u16 width = (u16)((vi_register(m, 0x48) >> 8 & 0x7Fu) * 16u);
     u16 lines = vi_register(m, 0x00) >> 4 & 0x3FFu;
@@ -184,6 +186,7 @@ bool video_start(Machine* m, int argc, char** argv)
     dol_aurora_set_guest_mem1(m->cpu.ram, m->cpu.ram_size);
     dol_platform_set_guest_address_resolver(resolve_address, m);
     m->video = &video;
+    if (m->wide.on) dol_aurora_set_widescreen_hud(false); /* wide.c places the parts */
     bind_keyboard();
     return true;
 }

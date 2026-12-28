@@ -33,7 +33,7 @@ static void usage(const char* program)
             "                     window: memory-card.raw)\n"
             "  --settings FILE    keeps the console's settings, such as mono sound (default with a\n"
             "                     window: console-settings.bin)\n"
-            "  --wide             show races in 16:9 (the score display is stretched)\n"
+            "  --wide             show races in 16:9, menus and movies in 4:3\n"
             "  --lan ADDRESS      broadband adapter for LAN Mode: the other PCs on the local network,\n"
             "                     like 192.168.1.20,192.168.1.21:10801 (experimental)\n"
             "  --lan-port N       own UDP port for --lan (default 10800)\n"
@@ -84,6 +84,7 @@ static bool load_game(Machine* m, const char* dol, const char* iso, bool wide)
         u8* factor = m->cpu.ram + (GTEE01_ASPECT_FACTOR - GC_RAM_BASE);
         if (read_be32(factor) != 0x3F6EEEEFu) return fail("--wide does not fit this main.dol.");
         write_be32(factor, 0x3F9F49F5u); /* 4/3 as much */
+        m->wide = (WideState){.on = true};
     }
     boot_setup_os_globals(&m->cpu, &layout);
     m->cpu.msr = 0x2030u; /* FP and address translation on, as the IPL leaves them */
