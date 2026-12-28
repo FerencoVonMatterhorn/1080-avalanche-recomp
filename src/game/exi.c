@@ -12,6 +12,7 @@
 #endif
 
 #include "game/machine.h"
+#include "game/net_adapter.h"
 
 enum {
     CARD_MEGABITS = 16, /* 251 blocks */
@@ -276,8 +277,42 @@ static void card_deselected(Machine* m)
     card->done_at = machine_now(m) + CARD_CYCLES;
 }
 
+/* --- Broadband adapter -------------------------------------------------- */
+
+/* It sits on channel 0, but its interrupt arrives on channel 2, where the bit
+ * is set when the line becomes active and cleared by the game. */
+static void update_adapter_interrupt(Machine* m)
+{
+    AdapterSocket* socket = &m->network;
+    const bool active = net_adapter_interrupt(socket->adapter);
+    if (active && !socket->interrupt) dol_exi_set_device_interrupt(&m->exi, 2, true);
+    socket->interrupt = active;
+}
+
+void exi_connect_adapter(Machine* m, NetAdapter* adapter)
+{
+    m->network = (AdapterSocket){.adapter = adapter};
+}
+
+void exi_reset(Machine* m)
+{
+    if (!m->network.adapter) return;
+    net_adapter_reset(m->network.adapter);
+    m->network.interrupt = false;
+    dol_exi_set_device_interrupt(&m->exi, 2, false);
+}
+
+static u8 adapter_byte(Machine* m, bool write, u8 value)
+{
+    return net_adapter_byte(m->network.adapter, write, value);
+}
+
 void exi_update(Machine* m)
 {
+    if (m->network.adapter) {
+        net_adapter_update(m->network.adapter);
+        update_adapter_interrupt(m);
+    }
     MemoryCard* card = &m->card;
     if (!card->done_at || m->cycles < card->done_at) return;
     card->done_at = 0;
@@ -287,7 +322,7 @@ void exi_update(Machine* m)
 
 /* --- The bus ------------------------------------------------------------ */
 
-enum { SELECT_CARD = 1, SELECT_CLOCK = 2 };
+enum { SELECT_CARD = 1, SELECT_CLOCK = 2, SELECT_ADAPTER = 4 };
 
 void exi_select(Machine* m, u32 channel, u32 old_status)
 {
@@ -300,6 +335,7 @@ void exi_select(Machine* m, u32 channel, u32 old_status)
     m->card.received = 0;
     m->card.command = 0xFF;
     m->clock.received = m->clock.command = 0;
+    if (m->network.adapter) net_adapter_select(m->network.adapter);
 }
 
 static bool transfer(void* user, DolExiTransfer* t)
@@ -308,6 +344,7 @@ static bool transfer(void* user, DolExiTransfer* t)
     u8 (*device)(Machine*, bool, u8) = NULL;
     if (t->channel == 0 && t->chip_select == SELECT_CLOCK) device = clock_byte;
     if (t->channel == 0 && t->chip_select == SELECT_CARD && m->card.data) device = card_byte;
+    if (t->channel == 0 && t->chip_select == SELECT_ADAPTER && m->network.adapter) device = adapter_byte;
     const bool write = t->direction != DOL_EXI_TRANSFER_READ;
     const bool read = t->direction != DOL_EXI_TRANSFER_WRITE;
     if (t->dma) {
@@ -321,6 +358,7 @@ static bool transfer(void* user, DolExiTransfer* t)
             const u8 result = device(m, write, *byte);
             if (read) *byte = result;
         }
+        if (device == adapter_byte) update_adapter_interrupt(m);
         return true;
     }
     u32 result = 0;
@@ -329,6 +367,7 @@ static bool transfer(void* user, DolExiTransfer* t)
         if (device) result |= (u32)device(m, write, (u8)(*t->immediate_data >> shift)) << shift;
     }
     if (read) *t->immediate_data = result;
+    if (device == adapter_byte) update_adapter_interrupt(m);
     return true;
 }
 

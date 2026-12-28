@@ -53,6 +53,7 @@ typedef struct Machine {
     DolExi exi;
     ClockChip clock;
     MemoryCard card;
+    AdapterSocket network;
     DolSiDevice si;
     DolDi di;
     DolMi mi;

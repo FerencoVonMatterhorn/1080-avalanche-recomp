@@ -61,7 +61,7 @@ endif()
 add_test(NAME fast-cpu COMMAND fast-cpu-test)
 
 # The memory card must keep saves intact.
-add_executable(memory-card-test tests/memory_card_test.c src/game/exi.c
+add_executable(memory-card-test tests/memory_card_test.c src/game/exi.c src/game/net_adapter.c
     "${DOLRECOMP_SOURCE_DIR}/src/cpu/cpu.c" "${GXRUNTIME_SOURCE_DIR}/src/exi.c"
     "${GXRUNTIME_SOURCE_DIR}/src/gap_report.c")
 target_include_directories(memory-card-test PRIVATE
@@ -78,6 +78,21 @@ target_include_directories(pauses-test PRIVATE
     src src/game/shim "${DOLRECOMP_SOURCE_DIR}/src" "${GXRUNTIME_SOURCE_DIR}/include")
 set_target_properties(pauses-test PROPERTIES C_EXTENSIONS ON)
 add_test(NAME pauses COMMAND pauses-test)
+
+# The broadband adapter must deliver frames whole, once and to the right copy.
+add_executable(net-adapter-test tests/net_adapter_test.c src/game/exi.c src/game/net_adapter.c src/game/net_link.c
+    "${DOLRECOMP_SOURCE_DIR}/src/cpu/cpu.c" "${GXRUNTIME_SOURCE_DIR}/src/exi.c"
+    "${GXRUNTIME_SOURCE_DIR}/src/gap_report.c")
+target_include_directories(net-adapter-test PRIVATE
+    src src/game/shim "${DOLRECOMP_SOURCE_DIR}/src" "${GXRUNTIME_SOURCE_DIR}/include")
+target_compile_options(net-adapter-test PRIVATE -O1 -fno-strict-aliasing ${game_cpu_options})
+set_target_properties(net-adapter-test PROPERTIES C_EXTENSIONS ON)
+if(WIN32)
+    target_link_libraries(net-adapter-test PRIVATE ws2_32)
+else()
+    target_link_libraries(net-adapter-test PRIVATE m)
+endif()
+add_test(NAME net-adapter COMMAND net-adapter-test)
 
 # The disc tools must reject damaged input and never overwrite the disc image.
 if(NOT CMAKE_CROSSCOMPILING)
@@ -111,12 +126,16 @@ if(GAME_DOL)
     list(TRANSFORM game_runtime_sources REPLACE "(.+)" "${GXRUNTIME_SOURCE_DIR}/src/\\1.c")
 
     add_library(gtee01-game OBJECT
-        src/game/audio.c src/game/disc.c src/game/dsp.c src/game/exi.c src/game/machine.c src/game/pad.c src/game/pauses.c src/game/trace.c
+        src/game/audio.c src/game/disc.c src/game/dsp.c src/game/exi.c src/game/machine.c src/game/net_adapter.c
+        src/game/net_link.c src/game/pad.c src/game/pauses.c src/game/trace.c
         "${DOLRECOMP_SOURCE_DIR}/src/cpu/cpu.c" ${game_runtime_sources} ${game_chunks})
     target_include_directories(gtee01-game PUBLIC
         src src/game/shim "${DOLRECOMP_SOURCE_DIR}/src" "${GXRUNTIME_SOURCE_DIR}/include"
         "${game_dir}/traced")
     set_target_properties(gtee01-game PROPERTIES C_EXTENSIONS ON)
+    if(WIN32)
+        target_link_libraries(gtee01-game INTERFACE ws2_32)
+    endif()
     if(MINGW)
         # Windows gives a program 1 MB of stack, Linux 8 MB; calls nest deeply here.
         target_link_options(gtee01-game INTERFACE -Wl,--stack,16777216)

@@ -464,6 +464,7 @@ void machine_reset(Machine* m)
     m->spr[SPR_PVR] = PPC_GEKKO_PVR;
     m->spr[SPR_DEC] = 0x7FFFFFFFu;
     dol_interrupts_init(&m->interrupts);
+    exi_reset(m);
     dol_si_init(&m->si);
     dol_di_init(&m->di); /* disc_insert connects the drive again */
     dol_pe_init(&m->pe);

@@ -41,7 +41,7 @@ Most serious first.
 | A disc read fails | `cbForStateBusy` | The program ends and names the disc offset | The game shows a disc error screen | None needed. To show the game's own screen, return an error and also accept command `0xE3` (stop motor) in `src/game/disc.c` |
 | Mono sound chosen in the options | `OSSetSoundMode`, called at `0x80032468` | Kept in `console-settings.bin`. The file is tested; choosing mono in the game's menu was not | Kept by the console | None needed |
 | Progressive scan | `VIGetDTVStatus` in `0x80099328` | Never offered, because no component cable is reported | Offered with that cable | None needed. Reporting the cable alone would break the picture, see the beam position below |
-| LAN play | EXI channel 0, device 2 | No adapter answers | Broadband adapter | Needs a model of the adapter |
+| LAN play | EXI channel 0, device 2 | No adapter answers, unless `--lan` is given. Then two copies on one PC connect. **Tested** headless | Broadband adapter | See [lan-play.md](lan-play.md) for what is left |
 
 ## Why the other gaps do no harm
 

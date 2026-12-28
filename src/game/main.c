@@ -10,6 +10,7 @@
 #include "game/disc.h"
 #include "game/gtee01.h"
 #include "game/machine.h"
+#include "game/net_link.h"
 #include "game/trace.h"
 #ifdef GAME_WINDOW
 #include <SDL3/SDL_cpuinfo.h>
@@ -33,6 +34,9 @@ static void usage(const char* program)
             "  --settings FILE    keeps the console's settings, such as mono sound (default with a\n"
             "                     window: console-settings.bin)\n"
             "  --wide             show races in 16:9 (the score display is stretched)\n"
+            "  --lan ADDRESS      broadband adapter for LAN Mode: the other PCs on the local network,\n"
+            "                     like 192.168.1.20,192.168.1.21:10801 (experimental)\n"
+            "  --lan-port N       own UDP port for --lan (default 10800)\n"
             "  --map FILE         function names for the trace\n"
             "  --trace FILE       log function entries (cycle, address, lr, r1, r3)\n"
             "  --trace-unique     log only the first entry of each function\n"
@@ -94,6 +98,7 @@ typedef struct Run {
     Machine* machine;
     const char *dol, *iso;
     bool wide;
+    NetLink* link;
     u64 max_cycles;
     unsigned timeout;
 } Run;
@@ -124,6 +129,7 @@ static int run_game(void* user)
         if (m->cpu.pc == GTEE01_IDLE_LOOP) machine_skip_idle(m);
         if (m->cpu.exception || m->decrementer_pending ||
             (m->interrupts.pi_cause & m->interrupts.pi_mask)) machine_exceptions(m);
+        if (run->link) net_link_pace(run->link, m->cycles, CPU_HZ);
         if (m->cycles >= run->max_cycles) machine_stop(m, m->cpu.pc, "cycle limit reached");
         if (dispatches % 4096 == 0 && difftime(time(NULL), started) >= run->timeout)
             machine_stop(m, m->cpu.pc, "timeout after %u seconds", run->timeout);
@@ -148,6 +154,7 @@ int main(int argc, char** argv)
         {"trace-unique", 0, 0, 'u'}, {"trace-limit", 1, 0, 'l'}, {"max-cycles", 1, 0, 'c'},
         {"timeout", 1, 0, 's'},     {"dump-ram", 1, 0, 'd'},     {"press", 1, 0, 'p'},
         {"record", 1, 0, 'r'},     {"card", 1, 0, 'k'},      {"settings", 1, 0, 'g'}, {"wide", 0, 0, 'w'},
+        {"lan", 1, 0, 'n'},        {"lan-port", 1, 0, 'o'},
         {0, 0, 0, 0},
     };
     static Machine m;
@@ -157,6 +164,8 @@ int main(int argc, char** argv)
 #else
     const char *card = NULL, *settings = NULL;
 #endif
+    const char* lan = NULL;
+    u64 lan_port = NET_LINK_PORT;
     bool wide = false;
     TraceOptions options = {.limit = 200000};
 #ifdef GAME_WINDOW
@@ -172,6 +181,8 @@ int main(int argc, char** argv)
         case 'm': map = optarg; break;
         case 'k': card = optarg; break;
         case 'w': wide = true; break;
+        case 'n': lan = optarg; break;
+        case 'o': lan_port = number(optarg); break;
         case 'g': settings = optarg; break;
         case 't': trace = optarg; break;
         case 'u': options.unique = true; break;
@@ -202,6 +213,17 @@ int main(int argc, char** argv)
     if (settings) exi_keep_settings(&m, settings);
     if (card && !exi_insert_card(&m, card))
         return fail("The memory card file could not be opened or created."), EXIT_FAILURE;
+    static NetAdapter adapter;
+    NetLink* link = NULL;
+    if (lan) {
+        u8 mac[NET_MAC_SIZE];
+        if (lan_port < 1 || lan_port > 65535) return fputs("--lan-port takes 1 to 65535\n", stderr), EXIT_FAILURE;
+        link = net_link_open(lan, (u16)lan_port);
+        if (!link) return fail("LAN play could not be started. Are the addresses after --lan right?"), EXIT_FAILURE;
+        net_link_random_mac(mac);
+        net_adapter_init(&adapter, mac, net_link_cable(link));
+        exi_connect_adapter(&m, &adapter);
+    }
 #ifdef GAME_WINDOW
     const time_t now = time(NULL); /* the console keeps local time */
     struct tm local = *localtime(&now);
@@ -215,7 +237,7 @@ int main(int argc, char** argv)
         return fail("The window could not be opened. Is the graphics driver up to date?"), EXIT_FAILURE;
 #endif
 
-    Run run = {&m, argv[optind], iso, wide, max_cycles, timeout};
+    Run run = {&m, argv[optind], iso, wide, link, max_cycles, timeout};
 #ifdef GAME_WINDOW
     video_run(run_game, &run);
 #else
@@ -243,5 +265,6 @@ int main(int argc, char** argv)
 #endif
     dol_platform_reset();
     machine_free(&m);
+    net_link_close(link);
     return EXIT_SUCCESS;
 }

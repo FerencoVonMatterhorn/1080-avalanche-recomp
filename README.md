@@ -22,6 +22,7 @@ The U.S. disc (`GTEE01`, revision 0) boots on Linux and Windows. It plays its in
 | Widescreen | `--wide` shows races in 16:9. The score display is stretched. |
 | Saving | A memory card in slot A, kept in a file. Creating and loading a save works. |
 | Input | Gamepad or keyboard. [docs/startup.md](docs/startup.md#with-a-window) lists the keys. |
+| LAN play | Experimental, behind `--lan`: two copies on one PC connect. See [docs/lan-play.md](docs/lan-play.md). |
 
 ### What comes next
 
