@@ -35,6 +35,7 @@ typedef struct MachineVideo {
     void (*read_pads)(DolPadState pads[4]);
     void (*rumble)(u32 channel, u32 command); /* 0 stop, 1 rumble, 2 brake */
     void (*play)(const s16* samples, u32 frames); /* 48 kHz stereo */
+    void (*finish)(void);                    /* wait until all commands are drawn */
 } MachineVideo;
 
 /* The CPU's write-gather pipe and the FIFO it fills. */

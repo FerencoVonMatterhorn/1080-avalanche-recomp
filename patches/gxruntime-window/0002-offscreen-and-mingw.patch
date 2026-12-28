@@ -1,5 +1,5 @@
 diff --git a/backends/aurora/aurora_backend.cpp b/backends/aurora/aurora_backend.cpp
-index 4a50f4f..0af52ca 100644
+index 4a50f4f..62e01fd 100644
 --- a/backends/aurora/aurora_backend.cpp
 +++ b/backends/aurora/aurora_backend.cpp
 @@ -2673,6 +2673,10 @@ bool dol_aurora_initialize(int argc, char** argv,
@@ -13,6 +13,20 @@ index 4a50f4f..0af52ca 100644
      config.vsync = backend_config->vsync;
      frame_rate::g_vsync = backend_config->vsync;
      config.windowWidth = backend_config->window_width != 0
+@@ -4431,6 +4435,13 @@ void dol_aurora_state_loaded(void) {
+         PADControlMotor(channel, PAD_MOTOR_STOP);
+ }
+ 
++void dol_aurora_gx_finish(void) {
++#if GXRUNTIME_HAS_AURORA_RECOMP
++    if (gxq::on_game_thread())
++        gxq::call_sync([] {});
++#endif
++}
++
+ int dol_aurora_run_game(int (*game)(void*), void* arg) {
+ #if GXRUNTIME_HAS_AURORA_RECOMP
+     if (!gxq::wanted())
 diff --git a/graphics/aurora/cmake/aurora_core.cmake b/graphics/aurora/cmake/aurora_core.cmake
 index c4b4bf2..e195978 100644
 --- a/graphics/aurora/cmake/aurora_core.cmake
@@ -406,3 +420,17 @@ index 0000000..c8b30ae
 +  bool m_offscreen = false;
 +};
 +} // namespace aurora::webgpu
+diff --git a/include/gxruntime/aurora_backend.h b/include/gxruntime/aurora_backend.h
+index 0009128..06eb15c 100644
+--- a/include/gxruntime/aurora_backend.h
++++ b/include/gxruntime/aurora_backend.h
+@@ -106,6 +106,9 @@ unsigned dol_aurora_gx_decode_errors(void);
+ // directly, without the platform op's indirect call and thread check (size 1,
+ // 2, 4 or 8).
+ void dol_aurora_gx_write_game(uint64_t value, uint8_t size);
++// Wait until everything the game thread queued has been decoded and submitted,
++// so that the game may reuse the memory it drew from (a finished GPU).
++void dol_aurora_gx_finish(void);
+ // Each VI retrace the game sees (game thread): frames are paced from it.
+ void dol_aurora_note_retrace(void);
+ // Called on the main thread after each frame the game thread presents (the

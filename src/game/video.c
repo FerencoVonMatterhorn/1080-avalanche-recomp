@@ -50,11 +50,21 @@ static void show_frame(Machine* m)
     dol_platform_present();
 }
 
+static void fullscreen_key(void)
+{
+    static bool fullscreen, was_down;
+    const bool down = dol_aurora_key_down(SDL_SCANCODE_F11);
+    if (down && !was_down) dol_aurora_set_fullscreen(fullscreen = !fullscreen);
+    was_down = down;
+}
+
 /* Guest time follows real time, one field at a time. */
 static void retrace(Machine* m)
 {
     static const u64 field_ns = (u64)(1e9 / 59.94);
     dol_aurora_pump_events_if_idle();
+    dol_aurora_note_retrace();
+    if (!dol_aurora_gx_threaded()) fullscreen_key();
     if (dol_platform_should_quit()) machine_stop(m, m->cpu.pc, "window closed");
     const u64 now = SDL_GetTicksNS();
     if (next_field_ns > now) SDL_DelayPrecise(next_field_ns - now);
@@ -106,7 +116,7 @@ static void play(const s16* samples, u32 frames)
 
 bool video_start(Machine* m, int argc, char** argv)
 {
-    static const MachineVideo video = {fifo_write, show_frame, retrace, read_pads, rumble, play};
+    static const MachineVideo video = {fifo_write, show_frame, retrace, read_pads, rumble, play, dol_aurora_gx_finish};
     unsigned width = 1280, height = 960;
     const char* size = getenv("GAME_WINDOW_SIZE"); /* such as 640x480 */
     if (size && (sscanf(size, "%ux%u", &width, &height) != 2 || !width || !height)) {
@@ -130,6 +140,12 @@ bool video_start(Machine* m, int argc, char** argv)
     m->video = &video;
     bind_keyboard();
     return true;
+}
+
+void video_run(int (*game)(void*), void* user)
+{
+    dol_aurora_set_frame_hook(fullscreen_key);
+    dol_aurora_run_game(game, user);
 }
 
 void video_stop(void)

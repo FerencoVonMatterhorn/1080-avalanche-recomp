@@ -50,6 +50,11 @@ is faster than real time there. The program needs a processor with AVX2 and FMA 
 `--record FILE.wav` writes the sound to a file (game audio, so keep it out of the repo). In a recording of that run the
 movie, the menus and the race all have sound. It has only been measured, not listened to.
 
+With a window, the game and the drawing run on separate threads (GXRuntime's design from Eternal Darkness). The game
+waits for the drawing at each draw-done, at draw-sync tokens and when it reads the command processor's registers, because
+it may reuse the memory afterwards. In a 50-second run with software rendering the busiest thread went from 42 to 22
+seconds of work. `DOL_GX_THREAD=0` goes back to one thread.
+
 ## Memory card
 
 Slot A holds a card with 251 blocks, kept in a file: `memory-card.raw` in the current directory when there is a window,
@@ -104,7 +109,7 @@ To check pictures on a machine without a display, set `SDL_VIDEO_DRIVER=offscree
 `AURORA_FRAME_DUMP=/some/folder`. `AURORA_FRAME_DUMP_STEP=30` saves every 30th frame. A software renderer such as
 Mesa's lavapipe is accepted in this mode only. `GAME_LOG_VIDEO=1` prints what the renderer is doing.
 
-The keyboard is controller 1, together with the first gamepad: arrow keys are the stick, Space is A, C is B, X is X, V
+F11 switches to full screen and back. The keyboard is controller 1, together with the first gamepad: arrow keys are the stick, Space is A, C is B, X is X, V
 is Y, F is Z, Q and E are L and R, Enter is Start, WASD is the D-pad and the numpad is the C-stick. These are key
 positions on a US keyboard. `GAME_WINDOW_SIZE=640x480` changes the window size.
 

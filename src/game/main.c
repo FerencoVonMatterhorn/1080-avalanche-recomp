@@ -53,6 +53,36 @@ static u64 number(const char* text)
     return value;
 }
 
+typedef struct Run {
+    Machine* machine;
+    u64 max_cycles;
+    unsigned timeout;
+} Run;
+
+static int run_game(void* user)
+{
+    const Run* run = user;
+    Machine* m = run->machine;
+    /* Every dispatch is bounded, so checking the clock now and then is enough. */
+    const time_t started = time(NULL);
+    for (u32 dispatches = 1; !m->stopped; ++dispatches) {
+        /* With translation off the PC is physical; the code is the same. */
+        if (!(m->cpu.msr & 0x20u) && m->cpu.pc < m->cpu.ram_size) m->cpu.pc |= GC_RAM_BASE;
+        const u32 pc = m->cpu.pc;
+        if (!dolrecomp_call_original(&m->cpu, pc)) {
+            machine_stop(m, pc, "no recompiled code at 0x%08" PRIX32, pc);
+            break;
+        }
+        machine_advance(m);
+        machine_skip_idle(m);
+        machine_exceptions(m);
+        if (m->cycles >= run->max_cycles) machine_stop(m, m->cpu.pc, "cycle limit reached");
+        if (dispatches % 4096 == 0 && difftime(time(NULL), started) >= run->timeout)
+            machine_stop(m, m->cpu.pc, "timeout after %u seconds", run->timeout);
+    }
+    return 0;
+}
+
 int main(int argc, char** argv)
 {
     static const struct option long_options[] = {
@@ -129,24 +159,12 @@ int main(int argc, char** argv)
     if (!video_start(&m, argc, argv)) return fputs("could not open the window\n", stderr), EXIT_FAILURE;
 #endif
 
-    /* Every dispatch is bounded, so checking the clock now and then is enough. */
-    const time_t started = time(NULL);
-    for (u32 dispatches = 1; !m.stopped; ++dispatches) {
-        /* With translation off the PC is physical; the code is the same. */
-        if (!(m.cpu.msr & 0x20u) && m.cpu.pc < m.cpu.ram_size) m.cpu.pc |= GC_RAM_BASE;
-        const u32 pc = m.cpu.pc;
-        if (!dolrecomp_call_original(&m.cpu, pc)) {
-            machine_stop(&m, pc, "no recompiled code at 0x%08" PRIX32, pc);
-            break;
-        }
-        machine_advance(&m);
-        machine_skip_idle(&m);
-        machine_exceptions(&m);
-        if (m.cycles >= max_cycles) machine_stop(&m, m.cpu.pc, "cycle limit reached");
-        if (dispatches % 4096 == 0 && difftime(time(NULL), started) >= timeout)
-            machine_stop(&m, m.cpu.pc, "timeout after %u seconds", timeout);
-    }
-
+    Run run = {&m, max_cycles, timeout};
+#ifdef GAME_WINDOW
+    video_run(run_game, &run);
+#else
+    run_game(&run);
+#endif
     audio_finish(&m);
     fflush(stdout);
     printf("\nStopped at 0x%08" PRIX32 " after %" PRIu64 " cycles: %s\n", m.stop_pc, m.cycles,

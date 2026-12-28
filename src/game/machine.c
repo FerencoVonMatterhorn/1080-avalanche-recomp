@@ -243,9 +243,16 @@ BUS_WRITE(write_mi)
     (void)cpu;
     return dol_mi_mmio_write(&((Machine*)user)->mi, ea, size, value);
 }
+/* The GPU works beside the CPU. When the game asks how far it is, it is about
+ * to reuse memory that the GPU reads, so let it finish first. */
+static void finish_drawing(Machine* m)
+{
+    if (m->video) m->video->finish();
+}
 BUS_READ(read_pe)
 {
     (void)cpu;
+    if (ea == DOL_PE_BASE + DOL_PE_TOKEN_OFF) finish_drawing(user);
     return dol_pe_mmio_read(&((Machine*)user)->pe, ea, size, value);
 }
 BUS_WRITE(write_pe)
@@ -256,6 +263,7 @@ BUS_WRITE(write_pe)
 BUS_READ(read_cp)
 {
     (void)cpu;
+    finish_drawing(user);
     *value = dol_cp_mmio_read(&((Machine*)user)->cp, ea, size);
     return true;
 }
@@ -354,9 +362,13 @@ static void write_fifo(Machine* m, u64 value, u8 size)
         const u16 token = (u16)value;
         switch (value >> 24) {
         case 0x45: /* draw done */
-            if (value & 2) dol_interrupts_commit_pe_finish(&m->interrupts);
+            if (value & 2) {
+                finish_drawing(m);
+                dol_interrupts_commit_pe_finish(&m->interrupts);
+            }
             break;
         case 0x48: /* draw sync token with an interrupt */
+            finish_drawing(m);
             dol_interrupts_set_source(&m->interrupts, DOL_PI_CAUSE_PE_TOKEN, true);
             /* fall through */
         case 0x47: /* draw sync token */
