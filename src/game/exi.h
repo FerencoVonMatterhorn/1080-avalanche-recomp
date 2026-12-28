@@ -23,6 +23,7 @@ typedef struct MemoryCard {
     u32 received, address;
     u8 page[128];
     bool interrupts;
+    bool unsaved;          /* an earlier write to the file failed */
     u64 done_at;           /* when a write or an erase finishes, or 0 */
 } MemoryCard;
 

@@ -11,7 +11,7 @@ enum {
     CARD_SIZE = CARD_MEGABITS * 0x20000,
     SECTOR = 0x2000,
     PAGE = 128,
-    CARD_READY = 0x01, CARD_UNLOCKED = 0x40, CARD_BUSY = 0x80,
+    CARD_READY = 0x01, CARD_PROGRAM_ERROR = 0x08, CARD_ERASE_ERROR = 0x10, CARD_UNLOCKED = 0x40, CARD_BUSY = 0x80,
     CARD_CYCLES = CPU_HZ / 10000,
 };
 enum {
@@ -114,12 +114,24 @@ static void format_card(u8* data)
     }
 }
 
-static void save_card(Machine* m, u32 address, u32 size)
+/* After a failure, the next call writes everything, so that the file matches
+ * the card again. */
+static bool save_card(Machine* m, u32 address, u32 size)
 {
     MemoryCard* card = &m->card;
+    if (card->unsaved) {
+        address = 0;
+        size = CARD_SIZE;
+    }
     if (fseek(card->file, (long)address, SEEK_SET) != 0 ||
-        fwrite(card->data + address, 1, size, card->file) != size || fflush(card->file) != 0)
-        machine_stub(m, "EXI: the memory card file could not be written");
+        fwrite(card->data + address, 1, size, card->file) != size || fflush(card->file) != 0) {
+        if (!card->unsaved) fputs("the memory card file could not be written\n", stderr);
+        clearerr(card->file);
+        card->unsaved = true;
+        return false;
+    }
+    card->unsaved = false;
+    return true;
 }
 
 bool exi_insert_card(Machine* m, const char* path)
@@ -137,7 +149,12 @@ bool exi_insert_card(Machine* m, const char* path)
         card->file = fopen(path, "w+bx"); /* never over an existing file */
         if (!card->file) return perror(path), false;
         format_card(card->data);
-        save_card(m, 0, CARD_SIZE);
+        if (!save_card(m, 0, CARD_SIZE)) { /* half a card would be refused next time */
+            fclose(card->file);
+            card->file = NULL;
+            remove(path);
+            return false;
+        }
     }
     u8 flash_id[FLASH_ID_SIZE];
     scramble(card->data, flash_id, card->data, -1);
@@ -190,22 +207,23 @@ static void card_deselected(Machine* m)
 {
     MemoryCard* card = &m->card;
     const u32 address = card->address % CARD_SIZE;
+    u8 error = 0;
     if (card->command == CARD_PROGRAM && card->received > 5) {
         const u32 size = card->received - 5 < PAGE ? card->received - 5 : PAGE;
         const u32 page = address & ~(u32)(PAGE - 1);
         for (u32 i = 0; i < size; i++) card->data[page | ((address + i) % PAGE)] = card->page[i];
-        save_card(m, page, PAGE);
+        if (!save_card(m, page, PAGE)) error = CARD_PROGRAM_ERROR;
     } else if (card->command == CARD_ERASE_SECTOR && card->received > 2) {
         const u32 sector = address & ~(u32)(SECTOR - 1);
         memset(card->data + sector, 0xFF, SECTOR);
-        save_card(m, sector, SECTOR);
+        if (!save_card(m, sector, SECTOR)) error = CARD_ERASE_ERROR;
     } else if (card->command == CARD_ERASE_ALL && card->received > 2) {
         memset(card->data, 0xFF, CARD_SIZE);
-        save_card(m, 0, CARD_SIZE);
+        if (!save_card(m, 0, CARD_SIZE)) error = CARD_ERASE_ERROR;
     } else {
         return;
     }
-    card->status = (card->status & ~CARD_READY) | CARD_BUSY;
+    card->status = (card->status & ~CARD_READY) | CARD_BUSY | error; /* the game reports an error */
     card->done_at = machine_now(m) + CARD_CYCLES;
 }
 

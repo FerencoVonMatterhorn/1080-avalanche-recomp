@@ -59,6 +59,19 @@ if(NOT WIN32)
 endif()
 add_test(NAME fast-cpu COMMAND fast-cpu-test)
 
+# The memory card must keep saves intact.
+add_executable(memory-card-test tests/memory_card_test.c src/game/exi.c
+    "${DOLRECOMP_SOURCE_DIR}/src/cpu/cpu.c" "${GXRUNTIME_SOURCE_DIR}/src/exi.c"
+    "${GXRUNTIME_SOURCE_DIR}/src/gap_report.c")
+target_include_directories(memory-card-test PRIVATE
+    src src/game/shim "${DOLRECOMP_SOURCE_DIR}/src" "${GXRUNTIME_SOURCE_DIR}/include")
+target_compile_options(memory-card-test PRIVATE -O1 -fno-strict-aliasing ${game_cpu_options})
+set_target_properties(memory-card-test PROPERTIES C_EXTENSIONS ON)
+if(NOT WIN32)
+    target_link_libraries(memory-card-test PRIVATE m)
+endif()
+add_test(NAME memory-card COMMAND memory-card-test)
+
 # The game runner is optional: it needs your own main.dol, which must match
 # GTEE01 revision 0. Everything generated from it stays in the build directory.
 set(GAME_DOL "" CACHE FILEPATH "main.dol from GTEE01 revision 0")
