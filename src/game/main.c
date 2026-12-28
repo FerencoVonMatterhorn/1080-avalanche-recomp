@@ -7,6 +7,7 @@
 #include <string.h>
 #include <unistd.h>
 
+#include "game/disc.h"
 #include "game/gtee01.h"
 #include "game/machine.h"
 #include "game/trace.h"
@@ -78,7 +79,6 @@ int main(int argc, char** argv)
     if (optind + 1 != argc) usage(argv[0]);
 
     if (!machine_init(&m)) return EXIT_FAILURE;
-    if (iso && !(m.disc = fopen(iso, "rb"))) return perror(iso), EXIT_FAILURE;
     if (map && !trace_load_map(map)) return perror(map), EXIT_FAILURE;
     if (trace && !(options.out = fopen(trace, "w"))) return perror(trace), EXIT_FAILURE;
     trace_start(options);
@@ -94,6 +94,7 @@ int main(int argc, char** argv)
     dol_headless_backend_install(&backend);
     boot_setup_os_globals(&m.cpu, &layout);
     m.cpu.msr = 0x2030u; /* FP and address translation on, as the IPL leaves them */
+    if (iso && !disc_insert(&m, iso)) return EXIT_FAILURE;
     m.cpu.pc = GTEE01_ENTRY;
 
     signal(SIGALRM, on_alarm);
