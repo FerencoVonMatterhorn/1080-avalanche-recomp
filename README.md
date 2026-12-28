@@ -19,6 +19,7 @@ The U.S. disc (`GTEE01`, revision 0) boots on Linux and Windows. It plays its in
 | Runtime | Disc reads, interrupts, timers and the memory card work for everything reached so far. The pinned GXRuntime needs [a small loader patch](patches/gxruntime-read-be32.patch), and its upstream test suite has a separate compile failure involving its CPU headers. |
 | Graphics | The logos, the intro movie, the menus and the start of a race draw correctly in frames saved on Linux. The movie has also been seen on Windows. |
 | Audio | Movie sound, music and effects are played. Recordings look right, but nobody has listened to them yet. |
+| Widescreen | `--wide` shows races in 16:9. The score display is stretched. |
 | Saving | A memory card in slot A, kept in a file. Creating and loading a save works. |
 | Input | Gamepad or keyboard. [docs/startup.md](docs/startup.md#with-a-window) lists the keys. |
 

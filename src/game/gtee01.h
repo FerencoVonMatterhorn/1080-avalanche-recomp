@@ -12,6 +12,8 @@
 /* GXSetDrawSync, GXReadDrawSync and GXSetDrawDone, in this order. */
 #define GTEE01_DRAW_SYNC 0x80155788u
 #define GTEE01_DRAW_SYNC_SIZE 0x158u
+/* 448/480. Only the race cameras' aspect ratio is made from it. */
+#define GTEE01_ASPECT_FACTOR 0x802E2928u
 /* SelectThread waits here, interrupts on, while no thread can run: it reads
  * the word at r13 + GTEE01_RUN_QUEUE_BITS until it is not zero. */
 #define GTEE01_IDLE_LOOP 0x8013A5D4u

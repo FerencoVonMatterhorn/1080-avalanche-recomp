@@ -32,6 +32,7 @@ static void usage(const char* program)
             "                     window: memory-card.raw)\n"
             "  --settings FILE    keeps the console's settings, such as mono sound (default with a\n"
             "                     window: console-settings.bin)\n"
+            "  --wide             show races in 16:9 (the score display is stretched)\n"
             "  --map FILE         function names for the trace\n"
             "  --trace FILE       log function entries (cycle, address, lr, r1, r3)\n"
             "  --trace-unique     log only the first entry of each function\n"
@@ -70,11 +71,16 @@ static bool fail(const char* text)
 }
 
 /* What the boot ROM and the disc's apploader leave behind. */
-static bool load_game(Machine* m, const char* dol, const char* iso)
+static bool load_game(Machine* m, const char* dol, const char* iso, bool wide)
 {
     DolLayout layout;
     if (!dol_load_into_ram(&m->cpu, dol, &layout)) return fail("The game program (main.dol) could not be read.");
     if (layout.entry_point != GTEE01_ENTRY) return fail("main.dol does not match the compiled game.");
+    if (wide) { /* the game then also keeps what is visible at the sides */
+        u8* factor = m->cpu.ram + (GTEE01_ASPECT_FACTOR - GC_RAM_BASE);
+        if (read_be32(factor) != 0x3F6EEEEFu) return fail("--wide does not fit this main.dol.");
+        write_be32(factor, 0x3F9F49F5u); /* 4/3 as much */
+    }
     boot_setup_os_globals(&m->cpu, &layout);
     m->cpu.msr = 0x2030u; /* FP and address translation on, as the IPL leaves them */
     if (m->disc) fclose(m->disc);
@@ -87,6 +93,7 @@ static bool load_game(Machine* m, const char* dol, const char* iso)
 typedef struct Run {
     Machine* machine;
     const char *dol, *iso;
+    bool wide;
     u64 max_cycles;
     unsigned timeout;
 } Run;
@@ -103,7 +110,7 @@ static int run_game(void* user)
         if (m->reset_requested || m->cpu.pc == GTEE01_APPLOADER) {
             fputs("[reset] the game restarts the console\n", stderr);
             machine_reset(m);
-            if (!load_game(m, run->dol, run->iso)) {
+            if (!load_game(m, run->dol, run->iso, run->wide)) {
                 machine_stop(m, m->cpu.pc, "could not load the game again");
                 break;
             }
@@ -140,7 +147,7 @@ int main(int argc, char** argv)
         {"iso", 1, 0, 'i'},         {"map", 1, 0, 'm'},          {"trace", 1, 0, 't'},
         {"trace-unique", 0, 0, 'u'}, {"trace-limit", 1, 0, 'l'}, {"max-cycles", 1, 0, 'c'},
         {"timeout", 1, 0, 's'},     {"dump-ram", 1, 0, 'd'},     {"press", 1, 0, 'p'},
-        {"record", 1, 0, 'r'},     {"card", 1, 0, 'k'},      {"settings", 1, 0, 'g'},
+        {"record", 1, 0, 'r'},     {"card", 1, 0, 'k'},      {"settings", 1, 0, 'g'}, {"wide", 0, 0, 'w'},
         {0, 0, 0, 0},
     };
     static Machine m;
@@ -150,6 +157,7 @@ int main(int argc, char** argv)
 #else
     const char *card = NULL, *settings = NULL;
 #endif
+    bool wide = false;
     TraceOptions options = {.limit = 200000};
 #ifdef GAME_WINDOW
     u64 max_cycles = UINT64_MAX;
@@ -163,6 +171,7 @@ int main(int argc, char** argv)
         case 'i': iso = optarg; break;
         case 'm': map = optarg; break;
         case 'k': card = optarg; break;
+        case 'w': wide = true; break;
         case 'g': settings = optarg; break;
         case 't': trace = optarg; break;
         case 'u': options.unique = true; break;
@@ -189,7 +198,7 @@ int main(int argc, char** argv)
     DolHeadlessBackend backend;
     dol_headless_backend_init(&backend);
     dol_headless_backend_install(&backend);
-    if (!load_game(&m, argv[optind], iso)) return EXIT_FAILURE;
+    if (!load_game(&m, argv[optind], iso, wide)) return EXIT_FAILURE;
     if (settings) exi_keep_settings(&m, settings);
     if (card && !exi_insert_card(&m, card))
         return fail("The memory card file could not be opened or created."), EXIT_FAILURE;
@@ -201,11 +210,12 @@ int main(int argc, char** argv)
     exi_set_clock(&m, (u32)difftime(mktime(&local), mktime(&start)));
 #endif
 #ifdef GAME_WINDOW
+    if (wide && !getenv("GAME_WINDOW_SIZE")) putenv("GAME_WINDOW_SIZE=1280x720");
     if (!video_start(&m, argc, argv))
         return fail("The window could not be opened. Is the graphics driver up to date?"), EXIT_FAILURE;
 #endif
 
-    Run run = {&m, argv[optind], iso, max_cycles, timeout};
+    Run run = {&m, argv[optind], iso, wide, max_cycles, timeout};
 #ifdef GAME_WINDOW
     video_run(run_game, &run);
 #else

@@ -118,6 +118,8 @@ Mesa's lavapipe is accepted in this mode only. `GAME_LOG_VIDEO=1` prints what th
 F11 switches to full screen and back. The keyboard is controller 1, together with the first gamepad: arrow keys are the
 stick, Space is A, C is B, X is X, V is Y, F is Z, Q and E are L and R, Enter is Start, WASD is the D-pad and the numpad
 is the C-stick. These are key positions on a US keyboard. `GAME_WINDOW_SIZE=640x480` changes the window size.
+`--wide` shows races in 16:9 with more of the track at the sides; the score display is stretched for now, see
+[enhancements.md](enhancements.md).
 
 How it works: writes to the graphics FIFO go straight to GXRuntime's renderer. When the FIFO that the CPU fills is not
 the one the GPU reads, the game is recording a display list, and the data goes to RAM instead. A frame is shown when
