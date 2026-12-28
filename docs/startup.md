@@ -117,9 +117,10 @@ To check pictures on a machine without a display, set `SDL_VIDEO_DRIVER=offscree
 `AURORA_FRAME_DUMP=/some/folder`. `AURORA_FRAME_DUMP_STEP=30` saves every 30th frame. A software renderer such as
 Mesa's lavapipe is accepted in this mode only. `GAME_LOG_VIDEO=1` prints what the renderer is doing.
 
-F11 switches to full screen and back. The keyboard is controller 1, together with the first gamepad: arrow keys are the
-stick, Space is A, C is B, X is X, V is Y, F is Z, Q and E are L and R, Enter is Start, WASD is the D-pad and the numpad
-is the C-stick. These are key positions on a US keyboard. `GAME_WINDOW_SIZE=640x480` changes the window size.
+F11 switches to full screen and back. The keyboard is controller 1, together with the first gamepad: WASD is the stick,
+Space is A, C is B, X is X, V is Y, F is Z, Q and E are L and R, Enter is Start, the arrow keys are the D-pad and the
+numpad is the C-stick. These are key positions on a US keyboard. `GAME_WINDOW_SIZE=640x480` changes the window size.
+Sound is kept 100 ms ahead so that short pauses are not heard; `DOL_AUDIO_PREBUFFER_MS` changes that.
 `--wide` shows races in 16:9 with more of the track at the sides; the score display is stretched for now, see
 [enhancements.md](enhancements.md).
 

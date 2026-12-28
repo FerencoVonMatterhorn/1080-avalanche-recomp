@@ -90,12 +90,12 @@ static void bind_keyboard(void)
         {SDL_SCANCODE_X, PAD_BUTTON_X},      {SDL_SCANCODE_V, PAD_BUTTON_Y},
         {SDL_SCANCODE_F, PAD_TRIGGER_Z},     {SDL_SCANCODE_RETURN, PAD_BUTTON_START},
         {SDL_SCANCODE_Q, PAD_TRIGGER_L},     {SDL_SCANCODE_E, PAD_TRIGGER_R},
-        {SDL_SCANCODE_W, PAD_BUTTON_UP},     {SDL_SCANCODE_S, PAD_BUTTON_DOWN},
-        {SDL_SCANCODE_A, PAD_BUTTON_LEFT},   {SDL_SCANCODE_D, PAD_BUTTON_RIGHT},
+        {SDL_SCANCODE_UP, PAD_BUTTON_UP},     {SDL_SCANCODE_DOWN, PAD_BUTTON_DOWN},
+        {SDL_SCANCODE_LEFT, PAD_BUTTON_LEFT}, {SDL_SCANCODE_RIGHT, PAD_BUTTON_RIGHT},
     };
     PADKeyAxisBinding axes[PAD_AXIS_COUNT] = {
-        {SDL_SCANCODE_RIGHT, PAD_AXIS_LEFT_X_POS, 0}, {SDL_SCANCODE_LEFT, PAD_AXIS_LEFT_X_NEG, 0},
-        {SDL_SCANCODE_UP, PAD_AXIS_LEFT_Y_POS, 0},    {SDL_SCANCODE_DOWN, PAD_AXIS_LEFT_Y_NEG, 0},
+        {SDL_SCANCODE_D, PAD_AXIS_LEFT_X_POS, 0},     {SDL_SCANCODE_A, PAD_AXIS_LEFT_X_NEG, 0},
+        {SDL_SCANCODE_W, PAD_AXIS_LEFT_Y_POS, 0},     {SDL_SCANCODE_S, PAD_AXIS_LEFT_Y_NEG, 0},
         {SDL_SCANCODE_KP_6, PAD_AXIS_RIGHT_X_POS, 0}, {SDL_SCANCODE_KP_4, PAD_AXIS_RIGHT_X_NEG, 0},
         {SDL_SCANCODE_KP_8, PAD_AXIS_RIGHT_Y_POS, 0}, {SDL_SCANCODE_KP_2, PAD_AXIS_RIGHT_Y_NEG, 0},
         {SDL_SCANCODE_Q, PAD_AXIS_TRIGGER_L, 0},      {SDL_SCANCODE_E, PAD_AXIS_TRIGGER_R, 0},
@@ -153,6 +153,8 @@ bool video_start(Machine* m, int argc, char** argv)
         fputs("no usable graphics card or driver (Vulkan or Direct3D 12 is needed)\n", stderr);
         return false;
     }
+    /* The runtime's 40 ms ran dry during short pauses in play on Windows. */
+    if (!getenv("DOL_AUDIO_PREBUFFER_MS")) dol_aurora_set_audio_buffer_ms(100);
     dol_aurora_set_guest_mem1(m->cpu.ram, m->cpu.ram_size);
     dol_platform_set_guest_address_resolver(resolve_address, m);
     m->video = &video;
