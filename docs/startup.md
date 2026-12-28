@@ -35,8 +35,9 @@ Presses that lead to the first race of the novice challenge:
 
 `--press "8:START 12:START 16:A 18:A 20:A 23:A 26:A 29:A 32:A 35:A 38:A 41:A 44:A 47:A 50:SUP/60"`
 
-The race draws correctly in the frames looked at (up to 14 seconds into it, on Linux with software rendering). Nobody
-has confirmed that a race can be finished.
+The race draws correctly in the frames looked at (up to 14 seconds into it, on Linux with software rendering). A test
+program that followed the opponent finished the first race, on Linux: the game showed its results screen (a loss), and its menu
+with "Retry" and "Quit" reacted. What follows a win has not been seen.
 
 Runs of 170 guest seconds without graphics, with presses aimed at gate challenge, trick attack, time trial, multiplayer,
 LAN, options and the row below multiplayer, ended without a crash or a missing service. The first three entered about

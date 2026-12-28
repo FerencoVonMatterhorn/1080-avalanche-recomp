@@ -1,6 +1,6 @@
 # 1080° Avalanche Recomp
 
-This is an early experiment in recompiling *1080° Avalanche* for Linux. **The game boots, saves and gets into its first race, but most of it is untested.**
+This is an early experiment in recompiling *1080° Avalanche* for Linux. **The game boots, saves and its first race can be played to the end, but most of it is untested.**
 
 <img src="https://art.gametdb.com/wii/cover/US/GTEE01.png" alt="North American 1080° Avalanche GameCube cover" width="180">
 
@@ -17,7 +17,7 @@ The U.S. disc (`GTEE01`, revision 0) boots on Linux and Windows. It plays its in
 | Game startup | Runs from the entry point to the front end. |
 | SDK functions | About 640 functions have proposed names in a [symbol map](tools/gtee01.map). None has been checked against official symbols. |
 | Runtime | Disc reads, interrupts, timers and the memory card work for everything reached so far. The pinned GXRuntime needs [a small loader patch](patches/gxruntime-read-be32.patch), and its upstream test suite has a separate compile failure involving its CPU headers. |
-| Graphics | The logos, the intro movie, the menus and the start of a race draw correctly in frames saved on Linux. The movie has also been seen on Windows. |
+| Graphics | The logos, the intro movie, the menus, a race and its results screen draw correctly in frames saved on Linux. The movie has also been seen on Windows. |
 | Audio | Movie sound, music and effects are played. Recordings look right, but nobody has listened to them yet. |
 | Widescreen | `--wide` shows races in 16:9. The score display is stretched. |
 | Saving | A memory card in slot A, kept in a file. Creating and loading a save works. |
