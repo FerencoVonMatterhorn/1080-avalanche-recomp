@@ -66,14 +66,14 @@ State 1 has 13 screens, chosen by the number at `0x802E0210` through a jump tabl
 | 0 | Character | seen, 26.7 s |
 | 1 | Snowboard | seen, 29.1 s |
 | 2 | Title | seen, 8.9 s |
-| 3 | Course, with separate code for multiplayer | not run |
+| 3 | Course, with separate code for multiplayer | seen in trick attack, time trial, gate challenge and multiplayer |
 | 4 | Main menu | seen, 19.2 s |
-| 5 | Multiplayer set-up (medium) | not run |
+| 5 | Multiplayer set-up | seen in a two-player run and over LAN |
 | 6 | Nothing | |
 | 7 | Options, with sound settings and code entry | seen in a separate run |
 | 8 | Match race difficulty | seen, 22.9 s |
 | 9 | Records | seen in a separate run |
-| 10 | LAN (medium) | not run |
+| 10 | LAN | seen in a separate run with `--lan` |
 | 11 | Memory card | not run |
 | 12 | Replays | seen in a separate run |
 
@@ -194,8 +194,8 @@ beyond 50 units.
 | `0x800F8090` | `menu_records` | own name | screen 9; ran in the records test |
 | `0x800F977C` | `menu_replays` | own name | screen 12; ran in the replays test; opens the card screen |
 | `0x800F5D7C` | `menu_card` | own name | screen 11; opens the card screen |
-| `0x800F4640` | `menu_multi_players` | medium | screen 5; handles the number of players; never run |
-| `0x800FE410` | `menu_lan` | medium | screen 10; takes the network mutex; never run |
+| `0x800F4640` | `menu_multi_players` | medium | screen 5; handles the number of players; ran with `--lan` |
+| `0x800FE410` | `menu_lan` | medium | screen 10; takes the network mutex; ran with `--lan` |
 | `0x8009ACBC` | `pause_menu` | medium | called by race_update; texts for Change Character, retire and results; can request state 10 |
 | `0x8009BB14` | `pause_menu_multi` | medium | the other branch of the same call, with "Quit" per player |
 
@@ -316,5 +316,6 @@ In these the text comes later in the function, so the name is less certain. They
 
 - Who asks for states 5 and 12, if anyone.
 - What the race does after the finish. `race_rules_step` installs `0x800A7230` and `0x800A80D8`, which use the sound
-  `end_race_shutter` and can ask for state 1. Neither has been seen running.
+  `end_race_shutter` and can ask for state 1. The first one runs when a race is over; the second has not been seen running.
+- Where the number of the race in a match challenge is kept.
 - Where the riders' fields are. Only the size of the record comes from the code.

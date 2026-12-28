@@ -35,13 +35,29 @@ Presses that lead to the first race of the novice challenge:
 
 `--press "8:START 12:START 16:A 18:A 20:A 23:A 26:A 29:A 32:A 35:A 38:A 41:A 44:A 47:A 50:SUP/60"`
 
-The race draws correctly in the frames looked at (up to 14 seconds into it, on Linux with software rendering). A test
-program that followed the opponent finished the first race, on Linux: the game showed its results screen (a loss), and its menu
-with "Retry" and "Quit" reacted. What follows a win has not been seen.
+The race draws correctly in the frames looked at. A test program that steers along a recorded line has finished it on
+Linux, with software rendering. Seen so far, in frames looked at:
+
+| What | Seen |
+| --- | --- |
+| Match race, won | "You win!" with both times, then Next Race loads match 2 of 4 (Tenderfoot Pass), which starts and runs |
+| Match race, lost | "You lose" with both times. Retry restarts the race and costs a life. |
+| Pause menu | Continue, Retire, View Protips and Quit. Quit asks "Are you sure?" with No selected; Yes leads to the main menu. |
+| Trick attack (Air-Make) | Flyover, the jump, results with the record table, and View Replay |
+| Gate challenge (Ski School) | Gates, misses and score until the time ran out, then results ("Disqualified") |
+| Time trial (Ski School) | Menus, race and results. Save Ghost writes a ghost to the memory card, and after a restart the menu shows it. |
+| Multiplayer, two players | Set-up, split screen, pause, Retire for both and results |
+
+None of these runs crashed or used a hardware service that is not listed under
+[Stubs and simplifications](#stubs-and-simplifications). The wins came from a test program that
+holds the opponent back by changing its position in memory.
+
+A won race alone writes nothing to the memory card: after Quit in the second race the challenge starts again from the
+first one. Completing a challenge, and what it saves and unlocks, has not been seen. Whether a saved ghost rides along
+is not known: none was visible in the one time trial started with it.
 
 Runs of 170 guest seconds without graphics, with presses aimed at gate challenge, trick attack, time trial, multiplayer,
-LAN, options and the row below multiplayer, ended without a crash or a missing service. The first three entered about
-2,450 functions each and the others about 1,480, so the others probably never left the menus (an inference).
+LAN, options and the row below multiplayer, also ended without a crash or a missing service.
 
 `src/game/fast_cpu.h` replaces the most used CPU helpers with inline versions. The test `fast-cpu` compares them with
 DolRecomp's functions on random and special values, and after 55.6 guest seconds of that run the guest's RAM is
@@ -123,7 +139,7 @@ Space is A, C is B, X is X, V is Y, F is Z, Q and E are L and R, Enter is Start,
 numpad is the C-stick. These are key positions on a US keyboard. `GAME_WINDOW_SIZE=640x480` changes the window size.
 Sound is kept 100 ms ahead so that short pauses are not heard; `DOL_AUDIO_PREBUFFER_MS` changes that.
 `--wide` shows races in 16:9 with more of the track at the sides; the score display is stretched for now, see
-[enhancements.md](enhancements.md).
+[enhancements.md](enhancements.md). `--lan` connects copies of the game for LAN Mode, see [lan-play.md](lan-play.md).
 
 ### When it stutters
 
@@ -898,4 +914,4 @@ The runner prints the ones marked * when they are used.
 ## Next step
 
 Try the Windows version again for speed, sound and controllers, then play through more of the game and fix what breaks.
-[game-code.md](game-code.md) describes the game's own code, and [lan-play.md](lan-play.md) plans the LAN mode.
+[game-code.md](game-code.md) describes the game's own code, and [lan-play.md](lan-play.md) covers the LAN mode.
