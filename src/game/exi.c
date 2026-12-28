@@ -3,6 +3,13 @@
 #include <inttypes.h>
 #include <stdlib.h>
 #include <string.h>
+#ifdef _WIN32
+#define WIN32_LEAN_AND_MEAN
+#include <windows.h>
+#include <io.h>
+#else
+#include <sys/file.h>
+#endif
 
 #include "game/machine.h"
 
@@ -134,6 +141,18 @@ static bool save_card(Machine* m, u32 address, u32 size)
     return true;
 }
 
+/* Two running games would mix their saves in one file. Closing it unlocks it. */
+static bool lock_card(FILE* file, const char* path)
+{
+#ifdef _WIN32 /* one byte far behind the end, so that the file stays readable */
+    const bool locked = LockFile((HANDLE)_get_osfhandle(_fileno(file)), 0x7FFFFFFF, 0, 1, 0);
+#else
+    const bool locked = flock(fileno(file), LOCK_EX | LOCK_NB) == 0;
+#endif
+    if (!locked) fprintf(stderr, "%s is in use; is the game already running?\n", path);
+    return locked;
+}
+
 bool exi_insert_card(Machine* m, const char* path)
 {
     MemoryCard* card = &m->card;
@@ -141,6 +160,7 @@ bool exi_insert_card(Machine* m, const char* path)
     if (!card->data) return false;
     card->file = fopen(path, "r+b");
     if (card->file) {
+        if (!lock_card(card->file, path)) return false;
         if (fread(card->data, 1, CARD_SIZE, card->file) != CARD_SIZE || fgetc(card->file) != EOF) {
             fprintf(stderr, "%s is not a memory card image with 251 blocks\n", path);
             return false;
@@ -148,6 +168,7 @@ bool exi_insert_card(Machine* m, const char* path)
     } else {
         card->file = fopen(path, "w+bx"); /* never over an existing file */
         if (!card->file) return perror(path), false;
+        if (!lock_card(card->file, path)) return false;
         format_card(card->data);
         if (!save_card(m, 0, CARD_SIZE)) { /* half a card would be refused next time */
             fclose(card->file);

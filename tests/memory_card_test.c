@@ -429,6 +429,19 @@ static void test_bad_files(void)
     remove(path);
 }
 
+/* A second running game must not write to the same card. */
+static void test_card_in_use(void)
+{
+    static Machine second;
+    CHECK(exi_insert_card(&m, path));
+    CHECK(!exi_insert_card(&second, path));
+    exi_free(&second);
+    exi_free(&m);
+    CHECK(exi_insert_card(&m, path)); /* free again */
+    exi_free(&m);
+    remove(path);
+}
+
 int main(int argc, char** argv)
 {
     if (argc > 1) path = argv[1];
@@ -440,6 +453,7 @@ int main(int argc, char** argv)
     test_writes();
     test_other_serial();
     test_bad_files();
+    test_card_in_use();
     CHECK(!m.stopped);
     printf(failures ? "%d checks failed\n" : "all checks passed\n", failures);
     return failures ? EXIT_FAILURE : EXIT_SUCCESS;
