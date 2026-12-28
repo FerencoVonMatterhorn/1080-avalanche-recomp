@@ -23,6 +23,22 @@ enum {
     LOCKED_CACHE_SIZE = 0x4000,
 };
 
+struct Machine;
+/* What draws the graphics. Without one, commands are dropped. */
+typedef struct MachineVideo {
+    void (*fifo_write)(u64 value, u8 size);  /* commands on their way to the GPU */
+    void (*show_frame)(struct Machine* m);   /* the VI was pointed at a frame */
+    void (*retrace)(struct Machine* m);      /* once per field */
+} MachineVideo;
+
+/* The CPU's write-gather pipe and the FIFO it fills. */
+typedef struct WriteGather {
+    u32 base, end, pointer; /* physical */
+    bool wrapped;
+    u8 line[32];
+    u32 used;
+} WriteGather;
+
 typedef struct Machine {
     CPUState cpu;
     DolMmioBus bus;
@@ -37,7 +53,9 @@ typedef struct Machine {
     Dsp dsp;
     bool fifo_bp_command; /* the last FIFO write started a BP command */
     u16 pe_enables;
-    u64 fifo_bytes;
+    WriteGather gather;
+    const MachineVideo* video;
+    bool frame_ready;
     u32 spr[1024];
     u8 locked_cache[LOCKED_CACHE_SIZE];
     FILE* disc;

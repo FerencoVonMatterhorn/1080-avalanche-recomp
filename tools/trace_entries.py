@@ -44,6 +44,12 @@ def find_entries(code, dol):
     return entries.intersection(code)
 
 
+def write_if_changed(path, text):
+    """Leave unchanged files alone, so that they are not compiled again."""
+    if not path.exists() or path.read_text() != text:
+        path.write_text(text)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("dol", type=Path)
@@ -76,11 +82,9 @@ def main():
         start = text.index("\nvoid func_")
         text = text[:start] + LABEL.sub(hook, text[start:])
         text = text.replace(INCLUDE, INCLUDE + '#include "game/trace.h"\n', 1)
-        path = args.output / "chunks" / name
-        if not path.exists() or path.read_text() != text:
-            path.write_text(text)
+        write_if_changed(args.output / "chunks" / name, text)
     for name in ("generated.c", "generated.h"):
-        (args.output / name).write_text((args.generated / name).read_text())
+        write_if_changed(args.output / name, (args.generated / name).read_text())
     print(f"{len(seen)} of {len(entries)} function entries traced")
 
 

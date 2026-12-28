@@ -1,6 +1,6 @@
 # 1080° Avalanche Recomp
 
-This is an early experiment in recompiling *1080° Avalanche* for Linux. **The game boots without a display, but it is not playable yet.** There is no picture, sound or controller support.
+This is an early experiment in recompiling *1080° Avalanche* for Linux. **The game boots and shows its intro movie, but it is not playable yet.** There is no sound or controller support.
 
 <img src="https://art.gametdb.com/wii/cover/US/GTEE01.png" alt="North American 1080° Avalanche GameCube cover" width="180">
 
@@ -8,7 +8,7 @@ Cover art © Nintendo, hosted by [GameTDB](https://www.gametdb.com/Wii/GTEE01).
 
 ## Where things stand
 
-The U.S. disc (`GTEE01`, revision 0) starts in a headless runner on Linux. It loads its first files, plays through its intro movie and reaches the front end, then returns to the movie, most likely because no controller is attached. The longest run so far covered 170 seconds of game time without a crash. [docs/startup.md](docs/startup.md) has the findings, the functions identified so far and the list of stubs.
+The U.S. disc (`GTEE01`, revision 0) boots on Linux, with or without a window. It loads its first files, plays through its intro movie and reaches the front end, then returns to the movie, most likely because no controller is attached. The longest run so far covered 170 seconds of game time without a crash. [docs/startup.md](docs/startup.md) has the findings, the functions identified so far and the list of stubs.
 
 [DolRecomp](https://github.com/ExpansionPak/DolRecomp) translates the game's code to C, and [GXRuntime](https://github.com/aharonahdoot/GXRuntime) supplies most of the hardware models around it. [Eternal Darkness Recomp](https://github.com/griches/EternalDarknessRecomp#how-it-works) is the reference for how a full project combines those tools.
 
@@ -17,13 +17,13 @@ The U.S. disc (`GTEE01`, revision 0) starts in a headless runner on Linux. It lo
 | Game startup | Runs from the entry point to the front end. |
 | SDK functions | About 100 functions have proposed names in a [symbol map](tools/gtee01.map). None has been checked against official symbols. |
 | Runtime | Disc reads, interrupts, timers and audio timing work well enough for startup. The pinned GXRuntime needs [a small loader patch](patches/gxruntime-read-be32.patch), and its upstream test suite has a separate compile failure involving its CPU headers. |
-| Graphics | Drawing commands are discarded. |
+| Graphics | Logos and the intro movie draw correctly in frames saved on Linux. The Windows version builds but has not been tried. |
 | Audio | Timed, but silent. |
 | Input | No controller is attached. |
 
 ### What comes next
 
-The next step is a scripted controller that presses Start in the front end, to reach code that hasn't run yet. Graphics come after that.
+Controller and keyboard support, to get past the front end. Sound comes after that.
 
 ## Run the test yourself
 
@@ -64,6 +64,10 @@ dolrecomp --gamecube --map tools/smoke.map build/smoke.dol generated/smoke
 
 ## Run the game
 
-This needs your own copy of the U.S. disc, revision 0, as an ISO. [docs/startup.md](docs/startup.md#how-to-run-it) has the commands. The runner prints a text trace and opens no window.
+This needs your own copy of the U.S. disc, revision 0, as an ISO. [docs/startup.md](docs/startup.md#how-to-run-it) has the commands for the version with a window and for the headless runner, which prints a text trace.
 
 Never commit the disc image, `main.dol` or the C code generated from it. Git ignores common disc image formats, `dump/`, the dependency checkouts and local build output.
+
+## License
+
+GPL-3.0-or-later, see [LICENSE](LICENSE). The renderer builds on work from [Eternal Darkness Recomp](https://github.com/griches/EternalDarknessRecomp) and GXRuntime; [THIRD_PARTY.md](THIRD_PARTY.md) lists everything used.

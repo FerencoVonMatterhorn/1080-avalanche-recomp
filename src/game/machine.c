@@ -11,7 +11,7 @@
 #define MSR_RI 0x0002u
 #define MSR_TRANSLATE 0x0030u
 
-enum { SPR_DEC = 22, SPR_SPRG0 = 272, SPR_PVR = 287, SPR_DMAU = 922, SPR_DMAL = 923,
+enum { SPR_DEC = 22, SPR_SPRG0 = 272, SPR_PVR = 287, SPR_WPAR = 921, SPR_DMAU = 922, SPR_DMAL = 923,
        SPR_HID0 = 1008 };
 
 static const char* stubs[32];
@@ -124,6 +124,7 @@ static void write_spr(CPUState* cpu, u16 spr, u32 value, u32 cia)
     (void)cia;
     if (spr == SPR_HID0) value &= ~0x0C00u; /* cache flash-invalidate bits self-clear */
     if (spr != SPR_PVR) m->spr[spr] = value;
+    if (spr == SPR_WPAR) m->gather.used = 0; /* empties the pipe */
     if (spr == SPR_DMAL) locked_cache_dma(m);
 }
 
@@ -177,6 +178,8 @@ BUS_WRITE(write_vi_pi)
     Machine* m = user;
     (void)cpu;
     dol_interrupts_mmio_write(&m->interrupts, ea, size, value);
+    /* The SDK writes the high half of the frame address last. */
+    if (ea == DOL_VI_BASE + DOL_VI_TFBL_HI_OFF) m->frame_ready = true;
     return true;
 }
 BUS_READ(read_exi)
@@ -259,16 +262,80 @@ BUS_WRITE(write_ai)
     return true;
 }
 
-/* Graphics are out of scope: FIFO data is dropped. Only the pixel engine commands
- * the CPU waits for are answered, as if the GPU ran instantly. The SDK writes
- * them as the byte 0x61 followed by one word, which is what this looks for. */
+/* The FIFO the write-gather pipe fills. When it is not the one the GPU reads,
+ * the game is recording a display list into RAM. */
+enum { PI_FIFO_BASE = 0xCC00300C, PI_FIFO_END = 0xCC003010, PI_FIFO_POINTER = 0xCC003014 };
+#define PI_FIFO_ADDRESS 0x03FFFFE0u
+#define PI_FIFO_WRAPPED 0x04000000u
+
+BUS_READ(read_pi_fifo)
+{
+    const WriteGather* gather = &((Machine*)user)->gather;
+    (void)cpu;
+    if (size != 4) return false;
+    *value = ea == PI_FIFO_BASE  ? gather->base
+             : ea == PI_FIFO_END ? gather->end
+                                 : gather->pointer | (gather->wrapped ? PI_FIFO_WRAPPED : 0);
+    return true;
+}
+BUS_WRITE(write_pi_fifo)
+{
+    WriteGather* gather = &((Machine*)user)->gather;
+    (void)cpu;
+    if (size != 4) return false;
+    const u32 address = (u32)value & PI_FIFO_ADDRESS;
+    if (ea == PI_FIFO_BASE) {
+        gather->base = address;
+    } else if (ea == PI_FIFO_END) {
+        gather->end = address;
+    } else {
+        gather->pointer = address;
+        gather->wrapped = value & PI_FIFO_WRAPPED;
+    }
+    return true;
+}
+
+static void gather_to_ram(Machine* m, u64 value, u8 size)
+{
+    WriteGather* gather = &m->gather;
+    while (size--) {
+        gather->line[gather->used++] = (u8)(value >> 8 * size);
+        if (gather->used < sizeof gather->line) continue;
+        gather->used = 0;
+        if (gather->pointer > m->cpu.ram_size - sizeof gather->line) {
+            machine_stop(m, m->cpu.pc, "display list outside RAM at 0x%08" PRIX32, gather->pointer);
+            return;
+        }
+        memcpy(m->cpu.ram + gather->pointer, gather->line, sizeof gather->line);
+        gather->pointer += sizeof gather->line;
+        if (gather->pointer == gather->end) {
+            gather->pointer = gather->base;
+            gather->wrapped = true;
+        }
+    }
+}
+
+/* The GPU runs ahead of the CPU here: each command is drawn, or dropped when
+ * there is no video, before the CPU continues. So the pixel engine commands that
+ * the CPU waits for are answered at once. The SDK writes them as the byte 0x61
+ * followed by one word, which is what this looks for. */
 BUS_WRITE(write_fifo)
 {
     Machine* m = user;
     (void)cpu;
     (void)ea;
-    machine_stub(m, "GX: FIFO data is discarded; only draw-done and draw-sync are answered");
-    m->fifo_bytes += size;
+    if (m->gather.base != (m->cp.fifo_base & PI_FIFO_ADDRESS)) {
+        gather_to_ram(m, value, size);
+        return true;
+    }
+    if (m->video) {
+        /* A line left unfinished when the FIFO changed ends up here. */
+        for (u32 i = 0; i < m->gather.used; ++i) m->video->fifo_write(m->gather.line[i], 1);
+        m->video->fifo_write(value, size);
+    } else {
+        machine_stub(m, "GX: nothing is drawn; only draw-done and draw-sync are answered");
+    }
+    m->gather.used = 0;
     if (m->fifo_bp_command && size == 4) {
         const u16 token = (u16)value;
         switch (value >> 24) {
@@ -338,6 +405,7 @@ bool machine_init(Machine* m)
            dol_mmio_bus_register(&m->bus, DOL_CP_BASE, DOL_CP_REGISTER_BYTES, read_cp, write_cp, m) &&
            dol_mmio_bus_register(&m->bus, DOL_PE_BASE, DOL_PE_REGISTER_BYTES, read_pe, write_pe, m) &&
            dol_mmio_bus_register(&m->bus, DOL_VI_BASE, DOL_VI_REGISTER_BYTES, read_vi_pi, write_vi_pi, m) &&
+           dol_mmio_bus_register(&m->bus, PI_FIFO_BASE, 0xC, read_pi_fifo, write_pi_fifo, m) &&
            dol_mmio_bus_register(&m->bus, DOL_PI_BASE, 0x40, read_vi_pi, write_vi_pi, m) &&
            dol_mmio_bus_register(&m->bus, DOL_MI_BASE, DOL_MI_REGISTER_BYTES, read_mi, write_mi, m) &&
            dol_mmio_bus_register(&m->bus, DOL_DI_BASE, DOL_DI_REGISTER_BYTES, read_di, write_di, m) &&
@@ -371,7 +439,10 @@ void machine_advance(Machine* m)
     while (m->cycles >= m->next_retrace) {
         m->next_retrace += CYCLES_PER_FIELD;
         dol_interrupts_assert_vi_retrace(&m->interrupts);
+        if (m->video) m->video->retrace(m);
     }
+    if (m->frame_ready && m->video) m->video->show_frame(m);
+    m->frame_ready = false;
     /* The AI consumes one 32-byte block per 8 stereo samples. The samples are
      * dropped, but the game waits for the DMA to finish its buffers. */
     while (m->cycles >= m->next_audio_block) {

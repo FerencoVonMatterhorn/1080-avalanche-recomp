@@ -2,6 +2,7 @@
 #include <errno.h>
 #include <getopt.h>
 #include <inttypes.h>
+#include <limits.h>
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
@@ -10,6 +11,9 @@
 #include "game/gtee01.h"
 #include "game/machine.h"
 #include "game/trace.h"
+#ifdef GAME_WINDOW
+#include "game/video.h"
+#endif
 #include "generated.h"
 #include "gxruntime/boot.h"
 #include "gxruntime/headless_backend.h"
@@ -26,8 +30,8 @@ static void usage(const char* program)
             "  --trace FILE       log function entries (cycle, address, lr, r1, r3)\n"
             "  --trace-unique     log only the first entry of each function\n"
             "  --trace-limit N    stop logging after N lines (default 200000)\n"
-            "  --max-cycles N     stop after N guest cycles (default 2 guest seconds)\n"
-            "  --timeout SECONDS  stop after this much real time (default 60)\n"
+            "  --max-cycles N     stop after N guest cycles (default 2 guest seconds, none with a window)\n"
+            "  --timeout SECONDS  stop after this much real time (default 60, none with a window)\n"
             "  --dump-ram FILE    write guest RAM when the run ends (contains game data)\n",
             program);
     exit(EXIT_FAILURE);
@@ -55,8 +59,13 @@ int main(int argc, char** argv)
     static Machine m;
     const char *iso = NULL, *map = NULL, *trace = NULL, *dump = NULL;
     TraceOptions options = {.limit = 200000};
+#ifdef GAME_WINDOW
+    u64 max_cycles = UINT64_MAX;
+    unsigned timeout = UINT_MAX;
+#else
     u64 max_cycles = 2ull * CPU_HZ;
     unsigned timeout = 60;
+#endif
     for (int c; (c = getopt_long(argc, argv, "", long_options, NULL)) != -1;) {
         switch (c) {
         case 'i': iso = optarg; break;
@@ -90,6 +99,9 @@ int main(int argc, char** argv)
     m.cpu.msr = 0x2030u; /* FP and address translation on, as the IPL leaves them */
     if (iso && !disc_insert(&m, iso)) return EXIT_FAILURE;
     m.cpu.pc = GTEE01_ENTRY;
+#ifdef GAME_WINDOW
+    if (!video_start(&m, argc, argv)) return fputs("could not open the window\n", stderr), EXIT_FAILURE;
+#endif
 
     /* Every dispatch is bounded, so checking the clock now and then is enough. */
     const time_t started = time(NULL);
@@ -119,6 +131,9 @@ int main(int argc, char** argv)
         if (!file || fwrite(m.cpu.ram, 1, m.cpu.ram_size, file) != m.cpu.ram_size || fclose(file))
             perror(dump);
     }
+#ifdef GAME_WINDOW
+    video_stop();
+#endif
     dol_platform_reset();
     machine_free(&m);
     return EXIT_SUCCESS;

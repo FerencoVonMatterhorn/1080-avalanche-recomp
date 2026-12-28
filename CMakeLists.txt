@@ -9,8 +9,9 @@ find_program(DOLRECOMP_EXECUTABLE NAMES dolrecomp REQUIRED)
 set(GXRUNTIME_SOURCE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/deps/GXRuntime"
     CACHE PATH "GXRuntime checkout directory")
 
-set(GXRUNTIME_ENABLE_AURORA OFF)
-set(GXRUNTIME_ENABLE_AURORA_RECOMP OFF)
+option(GAME_WINDOW "Build the game with a window; needs the patched GXRuntime" OFF)
+set(GXRUNTIME_ENABLE_AURORA ${GAME_WINDOW})
+set(GXRUNTIME_ENABLE_AURORA_RECOMP ${GAME_WINDOW})
 set(BUILD_TESTING OFF)
 add_subdirectory("${GXRUNTIME_SOURCE_DIR}" gxruntime EXCLUDE_FROM_ALL)
 
@@ -67,15 +68,36 @@ if(GAME_DOL)
         interrupts loader mi mmio_bus pe platform si)
     list(TRANSFORM game_runtime_sources REPLACE "(.+)" "${GXRUNTIME_SOURCE_DIR}/src/\\1.c")
 
-    add_executable(gtee01-headless
-        src/game/main.c src/game/disc.c src/game/dsp.c src/game/machine.c src/game/trace.c
+    add_library(gtee01-game OBJECT
+        src/game/disc.c src/game/dsp.c src/game/machine.c src/game/trace.c
         "${DOLRECOMP_SOURCE_DIR}/src/cpu/cpu.c" ${game_runtime_sources} ${game_chunks})
-    target_include_directories(gtee01-headless PRIVATE
+    target_include_directories(gtee01-game PUBLIC
         src src/game/shim "${DOLRECOMP_SOURCE_DIR}/src" "${GXRUNTIME_SOURCE_DIR}/include"
         "${game_dir}/traced")
-    set_target_properties(gtee01-headless PROPERTIES C_EXTENSIONS ON)
+    set_target_properties(gtee01-game PROPERTIES C_EXTENSIONS ON)
+    if(MINGW)
+        # Windows gives a program 1 MB of stack, Linux 8 MB; calls nest deeply here.
+        target_link_options(gtee01-game INTERFACE -Wl,--stack,16777216)
+    endif()
     # The chunks are huge; -O1 keeps the build short.
-    target_compile_options(gtee01-headless PRIVATE -O1 -fno-strict-aliasing)
+    target_compile_options(gtee01-game PUBLIC -O1 -fno-strict-aliasing)
     set_source_files_properties(${game_chunks} PROPERTIES COMPILE_OPTIONS "-w")
-    target_link_libraries(gtee01-headless PRIVATE m)
+
+    add_executable(gtee01-headless src/game/main.c)
+    set_target_properties(gtee01-headless PROPERTIES C_EXTENSIONS ON)
+    target_link_libraries(gtee01-headless PRIVATE gtee01-game m)
+
+    if(GAME_WINDOW)
+        enable_language(CXX)
+        add_executable(gtee01 src/game/main.c src/game/video.c)
+        set_target_properties(gtee01 PROPERTIES C_EXTENSIONS ON LINKER_LANGUAGE CXX)
+        target_compile_definitions(gtee01 PRIVATE GAME_WINDOW)
+        target_link_libraries(gtee01 PRIVATE gtee01-game GXRuntime::aurora)
+        # The prebuilt Dawn needs GCC's C++ library, which Zig and Clang with
+        # libc++ do not link. The two have different symbols and can coexist.
+        set(GAME_LIBSTDCXX "" CACHE FILEPATH "libstdc++.so.6, when the compiler uses libc++")
+        if(GAME_LIBSTDCXX)
+            target_link_libraries(gtee01 PRIVATE "${GAME_LIBSTDCXX}")
+        endif()
+    endif()
 endif()

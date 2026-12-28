@@ -9,6 +9,12 @@ goes back to the movie. In the longest run (170 guest seconds, 82,620,000,123 cy
 was no crash, unhandled hardware access or unknown disc command. **No missing service stops it now.** The next thing it
 lacks is controller input.
 
+Built with a window, it also draws. Frames saved on Linux show the Nintendo and Dolby logos, the title cards and the
+intro movie in the right colors.
+
+It is too slow. On an i5-11500, 10 guest seconds without graphics take 7 real seconds. With Mesa's software renderer on
+the same processor the window runs at about 74% of real time. It has not been measured with a graphics card.
+
 | Guest time | What happens |
 | --- | --- |
 | 0 s | `__start`, SDK setup, first files loaded |
@@ -22,7 +28,9 @@ The last address in that run is `0x8013A5D4`, the idle loop of the OS scheduler.
 for the next interrupt when the limit was reached. The run entered 1,278 distinct functions.
 
 The trace is repeatable: three 6-second runs gave byte-identical traces of 1,530,163 lines. The longer runs were not
-compared with each other.
+compared with each other. Traces from before the graphics FIFO registers existed differ from 0.08 seconds on: the
+function at `0x801542C8` now reads the real FIFO write pointer instead of 0, which shifts everything after it by
+16 cycles. Each function is still entered the same number of times.
 
 ## How to run it
 
@@ -45,6 +53,36 @@ which contains game data, so keep that file out of the repo.
 
 Each trace line has the cycle count, guest address, LR, r1 and r3.
 
+### With a window
+
+`GAME_WINDOW` adds a second program, `gtee01`, that opens a window and draws. It needs a GXRuntime checkout with the
+patches in `patches/gxruntime-window`, kept apart from the one for the headless runner.
+
+```sh
+git -C deps/GXRuntime worktree add --detach ../GXRuntime-gfx 8a47b0e
+for patch in gxruntime-read-be32 gxruntime-window/0001-eternal-darkness gxruntime-window/0002-offscreen-and-mingw; do
+  git -C deps/GXRuntime-gfx apply "$PWD/patches/$patch.patch"
+done
+cmake -S . -B build/window -DGAME_WINDOW=ON -DGXRUNTIME_SOURCE_DIR="$PWD/deps/GXRuntime-gfx" \
+  -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=OFF \
+  -DDOLRECOMP_EXECUTABLE="$PWD/build/dolrecomp/dolrecomp" -DGAME_DOL="$PWD/dump/main.dol"
+cmake --build build/window --parallel --target gtee01
+./build/window/gtee01 --iso game.iso dump/main.dol
+```
+
+Configuring downloads Dawn, SDL and a few smaller libraries. With Zig as the compiler, add
+`-DGAME_LIBSTDCXX=/usr/lib/x86_64-linux-gnu/libstdc++.so.6`, because the prebuilt Dawn needs GCC's C++ library, and
+`-DSDL_UNIX_CONSOLE_BUILD=ON` when the X11 and Wayland headers are missing. That second option builds a program that
+cannot open a real window, only draw offscreen.
+
+To check pictures on a machine without a display, set `SDL_VIDEO_DRIVER=offscreen` and
+`AURORA_FRAME_DUMP=/some/folder`. `AURORA_FRAME_DUMP_STEP=30` saves every 30th frame. A software renderer such as
+Mesa's lavapipe is accepted in this mode only. `GAME_LOG_VIDEO=1` prints what the renderer is doing.
+
+How it works: writes to the graphics FIFO go straight to GXRuntime's renderer. When the FIFO that the CPU fills is not
+the one the GPU reads, the game is recording a display list, and the data goes to RAM instead. A frame is shown when
+the game points the video interface at it, and guest time is held to 59.94 fields per second.
+
 ### Windows build
 
 Zig can cross-compile the same runner for 64-bit Windows. A 10-second run on a
@@ -52,10 +90,14 @@ Windows PC stopped at the same address and cycle count as on Linux, with the sam
 
 ```sh
 cmake -S . -B build/windows -DCMAKE_TOOLCHAIN_FILE="$PWD/cmake/windows-zig.cmake" \
-  -DCMAKE_EXE_LINKER_FLAGS="-s -Wl,--stack,16777216" \
+  -DCMAKE_EXE_LINKER_FLAGS=-s \
   -DDOLRECOMP_EXECUTABLE="$PWD/build/dolrecomp/dolrecomp" -DGAME_DOL="$PWD/dump/main.dol"
 cmake --build build/windows --parallel --target gtee01-headless
 ```
+
+For the version with a window, add the first two lines of options from the previous section and build `gtee01`. It
+needs `SDL3.dll`, `webgpu_dawn.dll`, `dxcompiler.dll` and `dxil.dll` beside it (CMake downloads them to
+`build/<name>/_deps`) and Microsoft's Visual C++ runtime. It builds, but has not been run on Windows yet.
 
 The program contains code translated from the game, so do not share it.
 
@@ -211,7 +253,7 @@ usual ones for that behaviour. None was checked against an official symbol file.
 | `0x80137878` | DSP control register | DSP registers, mailboxes and ARAM DMA |
 | `0x801352F8` | System call and interrupt vectors | Vectors run as host code |
 | `0x00138208` | Code running with translation off | Address mapped back to `0x80000000` |
-| `0x80158B14` | Graphics FIFO | Data accepted and dropped |
+| `0x80158B14` | Graphics FIFO | Data accepted; drawn when there is a window |
 | `0x80129B90` | Reply from the DSP audio program | Task mails answered |
 | `0x80141688` | File table that the apploader leaves in RAM | Loaded from the disc image |
 | `0x80141030` | Drive info command `0x12` | Reports zeros |
@@ -225,7 +267,8 @@ The runner prints the ones marked * when they are used.
 
 - * Exception vectors and the system call vector run as host code.
 - * Drive info is all zero.
-- * Graphics FIFO data is dropped. Only draw-done and draw-sync are answered, so nothing is drawn.
+- * Without a window, graphics FIFO data is dropped. Only draw-done and draw-sync are answered.
+- The GPU finishes each command at once, so the FIFO's pointers never move and its breakpoints never fire.
 - * DSP tasks are acknowledged but not run.
 - * Streamed audio setup is ignored, and streamed audio is timed but not decoded.
 - Disc, EXI, SI and ARAM transfers finish at once.
