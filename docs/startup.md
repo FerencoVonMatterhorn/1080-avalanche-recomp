@@ -47,7 +47,8 @@ Each trace line has the cycle count, guest address, LR, r1 and r3.
 
 ### Windows build
 
-Zig can cross-compile the same runner for 64-bit Windows. It builds, but it has not been run on Windows yet.
+Zig can cross-compile the same runner for 64-bit Windows. A 10-second run on a
+Windows PC stopped at the same address and cycle count as on Linux, with the same number of function entries.
 
 ```sh
 cmake -S . -B build/windows -DCMAKE_TOOLCHAIN_FILE="$PWD/cmake/windows-zig.cmake" \
