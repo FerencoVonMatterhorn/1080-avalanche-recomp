@@ -40,6 +40,7 @@ target_link_libraries(gx-headless PRIVATE GXRuntime::runtime)
 
 enable_testing()
 add_test(NAME gx-headless-smoke COMMAND gx-headless)
+add_test(NAME list-disc COMMAND Python3::Interpreter "${CMAKE_CURRENT_SOURCE_DIR}/tests/list_disc_test.py")
 
 set(DOLRECOMP_SOURCE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/deps/DolRecomp"
     CACHE PATH "DolRecomp checkout directory")
